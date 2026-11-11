@@ -101,6 +101,18 @@ def build_parser():
     s.add_argument("--ec", default="")
     s.set_defaults(func=lambda a: _json(gc.query_annotations(a.run_id, a.gene, a.ko, a.ec)))
 
+    s = sub.add_parser("save-annotations", help="save manual literature/tool evidence")
+    s.add_argument("run_id")
+    s.add_argument("--records", required=True,
+                   help='JSON list, e.g. \'[{"gene":"...","ec":"...","function":"...","source":"PMID:..."}]\'')
+    s.add_argument("--source", default="manual")
+    def _save_annotations(a):
+        records = json.loads(a.records)
+        if isinstance(records, dict):
+            records = [records]
+        return _json(gc.save_annotations(a.run_id, records, a.source))
+    s.set_defaults(func=_save_annotations)
+
     s = sub.add_parser("table-rule", help="R5/R6 promote/demote a gapseq table row")
     s.add_argument("run_id")
     s.add_argument("--action", required=True, choices=["promote_table_row", "demote_table_row"])

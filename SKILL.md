@@ -110,6 +110,10 @@ gemflow import-eggnog RUN_ID eggnog.emapper.annotations
 # InterProScan (local TSV) or EBI batch
 gemflow import-interpro RUN_ID interpro.tsv
 
+# Manual literature evidence (EC/gene/function/source)
+gemflow save-annotations RUN_ID --source literature \
+  --records '[{"gene":"...","ec":"1.2.3.4","function":"...","source":"PMID:..."}]'
+
 # Query
 gemflow annotations RUN_ID --ec 1.2.3.4
 ```
