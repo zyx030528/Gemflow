@@ -2,9 +2,10 @@
 """Pre-draft audit: gapseq table rows vs annotation evidence.
 
 Runs between find-transport and draft (stdlib only, so it works in the gapseq
-env). It never invents a reaction: it only promotes existing table rows whose
+env). It never invents a reaction: it promotes existing table rows whose
 status is bad_blast/no_blast when eggNOG/InterPro evidence matches their EC or
-gene id. With --auto-promote 0 it only writes pre_draft_candidates.tsv.
+gene id, and reports annotation hits that have no table row (those need R7 with
+an explicit reaction template).
 """
 from __future__ import annotations
 
@@ -33,27 +34,33 @@ def read_table(path: Path):
     return comments, header, rows
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--run-dir", required=True)
-    ap.add_argument("--auto-promote", type=int, default=0)
-    ap.add_argument("--threshold", type=float, default=200.0)
-    a = ap.parse_args()
-    d = Path(a.run_dir)
+def _match_ec(table_ec: str, ann_ec: str) -> bool:
+    table_ec = (table_ec or "").strip()
+    ann_ec = (ann_ec or "").strip()
+    if not table_ec or not ann_ec:
+        return False
+    return table_ec.startswith(ann_ec) or ann_ec.startswith(table_ec)
+
+
+def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
+        only_rxns: set[str] | None = None) -> dict:
+    d = Path(run_dir)
     tables = sorted(d.glob("*-all-Reactions.tbl"))
     if not tables:
-        print("no all-Reactions.tbl; skip")
-        return 0
+        return {"table": None, "annotations": 0, "candidates": 0,
+                "no_annotation_hit": 0, "annotations_without_row": 0,
+                "promoted": 0, "error": "no all-Reactions.tbl"}
     table = tables[0]
     anns = read_tsv(d / "annotations.tsv")
     comments, fields, rows = read_table(table)
     if not rows:
-        print("empty table; skip")
-        return 0
+        return {"table": str(table), "annotations": len(anns), "candidates": 0,
+                "no_annotation_hit": 0, "annotations_without_row": 0,
+                "promoted": 0, "error": "empty table"}
+
     header = ["pathway", "rxn", "name", "ec", "qseqid", "status", "bitscore",
               "annotation_source", "annotation_hit", "action"]
-    candidates = []
-    audit = []
+    candidates, audit = [], []
     for r in rows:
         status = (r.get("status") or "").strip()
         if status not in ("bad_blast", "no_blast"):
@@ -62,15 +69,14 @@ def main() -> int:
             bits = float(r.get("bitscore") or 0)
         except ValueError:
             bits = 0.0
-        if bits >= a.threshold:
+        if bits >= threshold:
             continue
         hit = None
         for x in anns:
-            ec = (x.get("ec") or "").strip()
-            gene = (x.get("gene") or "").strip()
-            if ec and (r.get("ec") or "").startswith(ec):
+            if _match_ec(r.get("ec", ""), x.get("ec", "")):
                 hit = x
                 break
+            gene = (x.get("gene") or "").strip()
             if gene and gene == (r.get("qseqid") or "").strip():
                 hit = x
                 break
@@ -86,42 +92,117 @@ def main() -> int:
             continue
         row = dict(base, annotation_source=hit.get("source", ""),
                    annotation_hit=hit.get("ec", "") or hit.get("gene", ""),
-                   action="promote" if a.auto_promote else "candidate")
+                   action="promote" if auto_promote else "candidate")
         candidates.append(row)
         audit.append(row)
-    for name, data in (("pre_draft_candidates.tsv", candidates),
-                       ("pre_draft_audit.tsv", audit)):
-        out = d / name
-        with out.open("w", encoding="utf-8", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=header, delimiter="\t")
+
+    # Annotation hits whose EC/gene has no row at all: needs R7 template.
+    table_ecs = [r.get("ec", "") for r in rows]
+    table_genes = {r.get("qseqid", "") for r in rows}
+    without_row = []
+    for x in anns:
+        ec = (x.get("ec") or "").strip()
+        gene = (x.get("gene") or "").strip()
+        found = any(_match_ec(t, ec) for t in table_ecs) if ec else (gene in table_genes)
+        if not found:
+            without_row.append({
+                "gene": gene, "ec": ec, "ko": x.get("ko", ""),
+                "source": x.get("source", ""),
+                "function": x.get("function", ""),
+                "note": "no table row; needs R7 reaction template",
+            })
+
+    for name, data, cols in (
+        ("pre_draft_candidates.tsv", candidates, header),
+        ("pre_draft_audit.tsv", audit, header),
+    ):
+        with (d / name).open("w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=cols, delimiter="\t")
             w.writeheader()
             for c in data:
                 w.writerow(c)
+    if without_row:
+        with (d / "pre_draft_annotations_without_row.tsv").open(
+                "w", encoding="utf-8", newline="") as f:
+            cols = ["gene", "ec", "ko", "source", "function", "note"]
+            w = csv.DictWriter(f, fieldnames=cols, delimiter="\t")
+            w.writeheader()
+            for c in without_row:
+                w.writerow(c)
 
-    log = d / "pre_draft.log"
-    with log.open("a", encoding="utf-8") as f:
-        f.write(f"[{time.strftime('%F %T')}] table={table.name} annotations={len(anns)} "
-                f"candidates={len(candidates)} auto_promote={a.auto_promote}\n")
-
-    if a.auto_promote and candidates:
+    selected = [c for c in candidates if not only_rxns or c["rxn"] in only_rxns]
+    promoted = 0
+    if auto_promote and selected:
         backup = table.with_name(table.name + f".bak_predraft_{time.strftime('%Y%m%d_%H%M%S')}")
         shutil.copy2(table, backup)
-        rxns = {c["rxn"] for c in candidates}
+        rxns = {c["rxn"] for c in selected}
         for r in rows:
             if r.get("rxn") not in rxns:
                 continue
             r["status"] = "good_blast"
             try:
-                r["bitscore"] = f"{max(float(r.get('bitscore') or 0), a.threshold):g}"
+                r["bitscore"] = f"{max(float(r.get('bitscore') or 0), threshold):g}"
             except ValueError:
-                r["bitscore"] = f"{a.threshold:g}"
+                r["bitscore"] = f"{threshold:g}"
+            promoted += 1
         lines = comments + ["\t".join(fields)]
         lines += ["\t".join(r.get(c, "") for c in fields) for r in rows]
         table.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        with log.open("a", encoding="utf-8") as f:
-            f.write(f"  promoted {len(candidates)} rows; backup={backup.name}\n")
-    print(f"pre-draft: {len(candidates)} candidates, auto_promote={a.auto_promote}")
-    return 0
+
+    report = [
+        f"# Pre-draft report: {table.name}",
+        "",
+        f"- annotations records: {len(anns)}",
+        f"- candidate promotions: {len(candidates)}",
+        f"- selected for this run: {len(selected)}",
+        f"- promoted now: {promoted}",
+        f"- low-confidence rows without annotation: {sum(1 for a in audit if a['action'] == 'no_annotation_hit')}",
+        f"- annotation hits without a table row: {len(without_row)}",
+        "",
+        "## Promote candidates (status + bitscore)",
+        "",
+        "| rxn | EC | name | old status | old bitscore | source |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in candidates[:20]:
+        report.append(f"| {c['rxn']} | {c['ec']} | {c['name']} | {c['status']} | {c['bitscore']} | {c['annotation_source']} |")
+    if without_row:
+        report += ["", "## Annotation hits without a table row (needs R7 template)", "",
+                   "| gene | EC | KO | source | function |", "|---|---|---|---|---|"]
+        for c in without_row[:20]:
+            report.append(f"| {c['gene']} | {c['ec']} | {c['ko']} | {c['source']} | {c['function']} |")
+    report += ["", "## How to apply", "",
+               "```bash",
+               "gemflow pre-draft RUN_ID --apply   # promote candidates in this table",
+               "# or configure auto_promote=true before the pre-draft stage",
+               "```", ""]
+    (d / "pre_draft_report.md").write_text("\n".join(report), encoding="utf-8")
+
+    with (d / "pre_draft.log").open("a", encoding="utf-8") as f:
+        f.write(f"[{time.strftime('%F %T')}] table={table.name} annotations={len(anns)} "
+                f"candidates={len(candidates)} promoted={promoted} "
+                f"without_row={len(without_row)} auto_promote={auto_promote}\n")
+
+    return {"table": str(table), "annotations": len(anns),
+            "candidates": len(candidates), "selected": len(selected),
+            "promoted": promoted,
+            "no_annotation_hit": sum(1 for a in audit if a["action"] == "no_annotation_hit"),
+            "annotations_without_row": len(without_row),
+            "report": str(d / "pre_draft_report.md")}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--auto-promote", type=int, default=0)
+    ap.add_argument("--threshold", type=float, default=200.0)
+    ap.add_argument("--only-rxn", default="")
+    a = ap.parse_args()
+    only = {x.strip() for x in a.only_rxn.split(",") if x.strip()} or None
+    res = run(a.run_dir, a.auto_promote, a.threshold, only)
+    print(f"pre-draft: candidates={res['candidates']} promoted={res['promoted']} "
+          f"without_row={res['annotations_without_row']}")
+    return 0 if not res.get("error") else 1
 
 
 if __name__ == "__main__":

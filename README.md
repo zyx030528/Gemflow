@@ -222,9 +222,25 @@ gemflow start RUN_ID
 ```
 
 `pre-draft` (between find-transport and draft) reads `annotations.tsv`, compares
-`status=bad_blast/no_blast` rows, writes `pre_draft_audit.tsv` and
-`pre_draft_candidates.tsv`, and can promote before draft if
-`--auto-promote` was set at configure time.
+`status=bad_blast/no_blast` rows, and writes a diagnostic:
+
+- `pre_draft_report.md` — matched rows, rows without annotation, and annotation
+  hits that have no table row
+- `pre_draft_audit.tsv` — every low-confidence row with hit/no-hit
+- `pre_draft_candidates.tsv` — rows to promote
+- `pre_draft_annotations_without_row.tsv` — annotation hits that need an R7
+  reaction template
+
+```bash
+gemflow pre-draft RUN_ID             # report only
+gemflow pre-draft RUN_ID --apply     # promote status/bitscore
+gemflow pre-draft RUN_ID --apply --only-rxn RXN1,RXN2
+```
+
+At the interactive pause after `find-transport`, put `annotations.tsv` into the
+run directory, review the report, then `--apply` or continue with
+`--auto-promote`. A reaction absent from the table cannot be invented from an EC
+number; use `add-reaction` with an explicit template.
 
 > **Batch annotation caveat**: the MCP/remote lookup tools are interactive, not
 > whole-genome annotators. For 2,000+ proteins use local eggNOG-mapper /

@@ -137,10 +137,30 @@ R5/R6 edit `*-all-Reactions.tbl` `status` and `bitscore`, back up the table, log
 to `curation_log.md`, and reset the run to draft. Always `gemflow start RUN_ID`
 after a table edit.
 
-`pre-draft` (between find-transport and draft) reads `annotations.tsv`,
-writes `pre_draft_audit.tsv` (hit vs no_annotation_hit) and
-`pre_draft_candidates.tsv`, and can promote before draft when
-`--auto-promote` was set.
+`pre-draft` (between find-transport and draft) reads `annotations.tsv` and
+writes:
+
+- `pre_draft_report.md` — human-readable diagnostic: which rows match, which
+  low-confidence rows have no annotation, and which annotation hits have **no
+  table row** (needs R7 template)
+- `pre_draft_audit.tsv` — every low-confidence row: hit vs `no_annotation_hit`
+- `pre_draft_candidates.tsv` — rows to promote (`status` + `bitscore`)
+- `pre_draft_annotations_without_row.tsv` — annotation hits that cannot be
+  promoted because the reaction is not in the table
+
+Apply after reviewing the report:
+
+```bash
+gemflow pre-draft RUN_ID            # report only
+gemflow pre-draft RUN_ID --apply    # write status/bitscore changes
+# optional: only specific reactions
+gemflow pre-draft RUN_ID --apply --only-rxn RXN1,RXN2
+```
+
+During interactive mode, pause after `find-transport`, put `annotations.tsv`
+into the run directory, review `pre_draft_report.md`, then apply or continue
+with `--auto-promote`. A reaction absent from the table cannot be invented from
+an EC number; use `add-reaction` with an explicit template.
 
 ## 6. Community (2+ species)
 

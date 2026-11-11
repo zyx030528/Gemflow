@@ -69,6 +69,21 @@ def build_parser():
     s.add_argument("run_id")
     s.set_defaults(func=lambda a: _json(gc.diagnose(a.run_id)))
 
+    s = sub.add_parser("pre-draft", help="compare table vs annotations before draft")
+    s.add_argument("run_id")
+    s.add_argument("--apply", action="store_true",
+                   help="promote matching bad/no_blast rows now")
+    s.add_argument("--threshold", type=float, default=200)
+    s.add_argument("--only-rxn", default="", help="comma-separated rxn IDs")
+
+    def _pre_draft(a):
+        import gemflow_pre_draft as pd
+        only = {x.strip() for x in a.only_rxn.split(",") if x.strip()} or None
+        return _json(pd.run(w._run_dir(a.run_id), 1 if a.apply else 0,
+                            a.threshold, only))
+
+    s.set_defaults(func=_pre_draft)
+
     s = sub.add_parser("import-eggnog", help="import eggNOG-mapper TSV")
     s.add_argument("run_id")
     s.add_argument("tsv")
