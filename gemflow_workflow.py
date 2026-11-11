@@ -36,7 +36,7 @@ from typing import Any
 
 import yaml
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(os.environ.get("GEMFLOW_HOME", str(Path(__file__).resolve().parent))).resolve()
 IS_WIN = os.name == "nt"
 RUNS = Path(os.environ.get("GEMFLOW_RUNS", str(PROJECT / "runs")))
 WSL = ["wsl.exe", "-d", "Ubuntu", "--"]  # 仅 Windows 使用

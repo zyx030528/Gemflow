@@ -96,6 +96,25 @@ def build_parser():
     s.set_defaults(func=lambda a: _json(gc.table_rule(
         a.run_id, a.action, json.loads(a.match), a.evidence, a.bitscore, a.confidence)))
 
+    s = sub.add_parser("curate", help="apply model-level ops (seal reaction / set medium)")
+    s.add_argument("run_id")
+    s.add_argument("--operations", required=True,
+                   help='JSON, e.g. \'[{"op":"set_medium","cpd":"cpd00007","lb":-10,"ub":0}]\'')
+    s.add_argument("--rationale", default="")
+    s.add_argument("--evidence", required=True)
+    s.set_defaults(func=lambda a: _json(w.curate_run(
+        a.run_id, json.loads(a.operations), a.rationale, a.evidence)))
+
+    s = sub.add_parser("apply-rule", help="apply R1-R4 with the rule engine")
+    s.add_argument("run_id")
+    s.add_argument("--rule", required=True)
+    s.add_argument("--target", required=True)
+    s.add_argument("--evidence", required=True)
+    s.add_argument("--action", default="")
+    s.add_argument("--params", default="{}")
+    s.set_defaults(func=lambda a: _json(gc.apply_rule(
+        a.run_id, a.rule, a.target, a.evidence, a.action, json.loads(a.params))))
+
     s = sub.add_parser("add-reaction", help="R7 append a reaction row")
     s.add_argument("run_id")
     s.add_argument("--row", required=True, help='JSON with rxn/ec/name[/pathway]')
@@ -126,9 +145,11 @@ def build_parser():
     s.add_argument("--medium", default="auto")
     s.add_argument("--threads", type=int, default=16)
     s.add_argument("--auto-promote", action="store_true")
+    s.add_argument("--auto-analyze", action="store_true",
+                   help="keep a watcher thread in this process (only for long-running CLI)")
     s.set_defaults(func=lambda a: _json(w.auto_run(
         a.genome, a.domain_hint, a.profile, a.bitscore, a.pathways,
-        a.medium, a.threads, a.auto_promote, True)))
+        a.medium, a.threads, a.auto_promote, a.auto_analyze)))
 
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))

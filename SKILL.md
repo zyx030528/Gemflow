@@ -127,8 +127,8 @@ gemflow diagnose RUN_ID
 |---|---|---|
 | R1 | false-negative substrate | `configure --bitscore ...` / re-find |
 | R2 | false-positive auxotrophy | lower bitscore or add biosynthesis |
-| R3 | false product | `table-rule --action demote_table_row` (or seal reaction) |
-| R4 | medium/boundary | `table-rule` is not for this; use a medium edit |
+| R3 | false product | `curate --operations '[{"op":"seal_exchange","cpd":"..."}]'` |
+| R4 | medium/boundary | `curate --operations '[{"op":"set_medium","cpd":"cpd00007","lb":-10,"ub":0}]'` |
 | R5 | promote a table row | `table-rule --action promote_table_row --match '{"rxn":"..."}' --bitscore 250 --confidence high` |
 | R6 | demote a table row | `table-rule --action demote_table_row --match '{"ec":"..."}'` |
 | R7 | add a missing reaction | `add-reaction --row '{"rxn":"...","ec":"...","name":"..."}'` |

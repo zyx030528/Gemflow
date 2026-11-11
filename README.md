@@ -45,6 +45,16 @@ bash scripts/install_annotation_tools.sh
 bash scripts/check_server.sh
 ```
 
+Install the skill for a user-level agent:
+
+```bash
+mkdir -p ~/.agents/skills/gemflow-pipeline
+cp SKILL.md ~/.agents/skills/gemflow-pipeline/SKILL.md
+```
+
+The agent then reads `SKILL.md`; it runs `gemflow` commands through its shell
+tool. No web app or server port is required.
+
 Put run/data outside the repo:
 
 ```bash
@@ -112,9 +122,9 @@ Fully automatic:
 gemflow auto GCF_000009045.1 --domain-hint Bacteria --threads 16
 ```
 
-`auto` runs init → configure → start; when the model appears it can analyze
-(the watcher lives as long as the CLI process, so on a server prefer running
-`gemflow analyze RUN_ID` from cron/systemd after `status` says `done`).
+`auto` runs init → configure → start and exits. It does **not** keep a watcher
+alive by default; after `status` says `done`, run `gemflow analyze RUN_ID`.
+`--auto-analyze` keeps a watcher only when the CLI process itself stays alive.
 
 ## 5. Interactive mode: confirm every stage
 
@@ -185,6 +195,12 @@ Rules:
 Commands:
 
 ```bash
+# R3/R4: model-level edits
+gemflow curate RUN_ID \
+  --operations '[{"op":"set_medium","cpd":"cpd00007","lb":-10,"ub":0}]' \
+  --rationale "facultative anaerobe; O2 boundary" \
+  --evidence "literature/BacDive oxygen tolerance"
+
 # R5: promote an existing table row
 gemflow table-rule RUN_ID \
   --action promote_table_row \
