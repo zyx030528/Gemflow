@@ -1,0 +1,23 @@
+# 细菌葡萄糖异养（如 E. coli 这类模式菌）—— 用于展示「直接提供细菌」的情况
+name: heterotroph_glucose
+domain: bacteria
+genetic_code: 11        # 细菌标准密码表 = 11（Prodigal 默认）
+description: >
+  葡萄糖为碳/能源的细菌异养菌。通用起点：新拿到的细菌若不确定生活型，先按这个试。
+
+medium:
+  peptide_pathway: false
+  uptake:
+    - {cpd: cpd00027, lb: -10, ub: 0}   # D-葡萄糖
+  seal_exchange: []
+  seal_reactions: []
+
+thermo:
+  donor: NAD+/NADH      # 好氧呼吸实际是 O2 作受体，见 identify 阶段按生活型覆盖
+  acceptor: O2/H2O
+
+expected:
+  auxotrophies: []
+  growth_doubling_days: []
+
+substrates_to_test: []

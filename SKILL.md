@@ -1,0 +1,206 @@
+---
+name: gemflow-pipeline
+description: Server-deployable genome-scale metabolic model workflow. Genome -> gapseq staged build -> pre-draft annotation -> evidence-driven R1-R7 correction -> Cobra analysis -> 2+ species community simulation. Use when the user asks to build, curate, validate or compare a GEM, or to predict a microbial community from genomes.
+---
+
+# gemflow-pipeline
+
+Use the `gemflow` CLI from this repository. The CLI is deterministic; you (the
+agent) supply literature/annotation judgement and ask the user for parameters.
+
+## 0. Hard rules
+
+- Never run `gapseq doall`; use the staged CLI.
+- Never fabricate a number, a KO, an EC, or a model result.
+- Every model/table edit must have a rationale + evidence (PMID/DOI, eggNOG
+  KO/OG, InterPro accession, or a probe result).
+- If annotation evidence is absent, the result is a **candidate**, not a fact.
+- Before saying "validated", read section 7.
+
+## 1. Environment
+
+Assume the server has:
+
+```bash
+conda activate gemflow          # Python + cobra
+conda activate gapseq2          # gapseq CLI (the runner tries gapseq2/gapseq)
+```
+
+Set once:
+
+```bash
+export GEMFLOW_HOME=/opt/gemflow
+export GEMFLOW_RUNS=/data/gemflow/runs
+export GEMFLOW_DATA=/data/gemflow/data
+```
+
+The LLM key belongs to the agent host, not the CLI. If the host needs it:
+
+```bash
+set -a; source ~/.config/gemflow/deepseek.env; set +a
+```
+
+Never print the key, never pass it as a CLI argument, never commit `.env`.
+
+## 2. Start a run
+
+```bash
+gemflow init GCF_000009045.1 --domain-hint Bacteria
+# -> run_id + questions
+```
+
+Then either:
+
+**A. Auto (no questions)**
+
+```bash
+gemflow auto GCF_000009045.1 --domain-hint Bacteria --threads 16
+```
+
+**B. Interactive (ask at every stage)**
+
+```bash
+gemflow configure RUN_ID --interactive --threads 16
+gemflow start RUN_ID
+gemflow status RUN_ID
+# status.question has fields; ask the user; then:
+gemflow continue RUN_ID --answers '{"domain":"Bacteria","bitscore":200,"pathways":"all","threads":16}'
+```
+
+Stage order:
+
+```text
+find -> find-transport -> pre-draft -> draft -> medium -> fill -> analyze
+```
+
+Question fields:
+
+| Stage | Fields |
+|---|---|
+| find | `domain` (Bacteria/Archaea), `bitscore`, `pathways`, `threads` |
+| find-transport | `bitscore` |
+| draft | `draft_b` (auto/50/100) |
+| medium | `medium` (auto/upload), `medium_file` (path) |
+| fill | `fill_bcore` |
+| analyze | `analyses` (comma list) |
+
+Ask one question at a time. When `status.step == "awaiting_input"`, show the
+`question.title` and fields, then call `continue` with a flat answer dict.
+
+## 3. Build checks
+
+```bash
+gemflow status RUN_ID     # stages + model + question
+gemflow analyze RUN_ID    # substrate/auxotrophy/FVA/knockout/thermo
+gemflow report RUN_ID     # report.md + paths
+```
+
+Never poll more than once per user turn; stages take minutes.
+
+## 4. Annotation evidence
+
+Batch annotation is a separate step. Use local tools where possible:
+
+```bash
+# eggNOG-mapper
+emapper.py -i RUN_DIR/genome.faa \
+  --data_dir "$GEMFLOW_DATA/eggnog" -o eggnog --cpu 16
+gemflow import-eggnog RUN_ID eggnog.emapper.annotations
+
+# InterProScan (local TSV) or EBI batch
+gemflow import-interpro RUN_ID interpro.tsv
+
+# Query
+gemflow annotations RUN_ID --ec 1.2.3.4
+```
+
+A remote InterPro MCP/lookup is fine for **targeted** proteins, not for a
+2,000-protein genome; do not loop one protein at a time and call it annotation.
+
+## 5. Evidence-driven correction (R1–R7)
+
+```bash
+gemflow diagnose RUN_ID
+```
+
+| Rule | Meaning | CLI action |
+|---|---|---|
+| R1 | false-negative substrate | `configure --bitscore ...` / re-find |
+| R2 | false-positive auxotrophy | lower bitscore or add biosynthesis |
+| R3 | false product | `table-rule --action demote_table_row` (or seal reaction) |
+| R4 | medium/boundary | `table-rule` is not for this; use a medium edit |
+| R5 | promote a table row | `table-rule --action promote_table_row --match '{"rxn":"..."}' --bitscore 250 --confidence high` |
+| R6 | demote a table row | `table-rule --action demote_table_row --match '{"ec":"..."}'` |
+| R7 | add a missing reaction | `add-reaction --row '{"rxn":"...","ec":"...","name":"..."}'` |
+
+R5/R6 edit `*-all-Reactions.tbl` `status` and `bitscore`, back up the table, log
+to `curation_log.md`, and reset the run to draft. Always `gemflow start RUN_ID`
+after a table edit.
+
+`pre-draft` (between find-transport and draft) reads `annotations.tsv`,
+writes `pre_draft_audit.tsv` (hit vs no_annotation_hit) and
+`pre_draft_candidates.tsv`, and can promote before draft when
+`--auto-promote` was set.
+
+## 6. Community (2+ species)
+
+```bash
+gemflow community \
+  --run-ids RUN_A RUN_B \
+  --tags bsub llac \
+  --medium '{"cpd00027":[-10,0],"cpd00007":[-10,0],"cpd00028":[-1,0]}'
+```
+
+Shared lumen: A's export can be B's import. Outputs `community_model.xml`,
+`simulation.json`, `report.md` with:
+
+- total/per-species biomass
+- `crossfeed` metabolites
+- `tradeoff` Pareto sweep
+- `ratio_sweep` feasible ratios
+
+Known consortium → compare to measured growth/ratio/metabolites.
+Unknown pair → **hypothesis generation**, not proof of symbiosis. Run medium and
+uptake sensitivity; dFBA parameters need experimental data.
+
+## 7. Validation language
+
+A model that runs is not a validated model. Before using "validated", check:
+
+- substrate utilization vs sole-carbon growth assays
+- auxotrophy vs drop-one minimal-medium experiments
+- essential genes vs CRISPRi/TraDIS/transposon library
+- growth rate vs defined-medium growth curve
+- exchange fluxes vs exometabolomics
+
+Until then say **case study / literature sanity check**. This is a feature, not
+a weakness: it prevents overclaiming.
+
+## 8. Failure handling
+
+| Symptom | Action |
+|---|---|
+| gapseq not found | `conda activate gapseq2`; run `scripts/install_gapseq.sh` |
+| DB download blocked | use a mirror or copy `dat/seq`; never fake DB |
+| draft R segfault | retry once; if persistent, reduce model complexity / check RAM |
+| `emapper.py` DB missing | `download_eggnog_data.py -y --data_dir "$GEMFLOW_DATA/eggnog"` |
+| table edit breaks draft | restore `*.bak_*`, re-run draft, log the rollback |
+| no annotation hits | report `no_annotation_hit`; do not invent evidence |
+
+## 9. Deliverables
+
+After a completed run:
+
+```text
+$GEMFLOW_RUNS/RUN_ID/
+  model.xml / model_curated_*.xml
+  analysis/summary.json + TSVs
+  annotations.tsv
+  curation_log.md
+  literature_facts.json
+  report.md
+```
+
+Always give the user the model path, report path, and the key numbers
+(growth, essential genes, auxotrophies, cross-fed metabolites). Do not just say
+"done".

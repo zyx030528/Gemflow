@@ -1,0 +1,26 @@
+# 氢营养产甲烷古菌（如 Methanococcus / MC3）
+name: methanogen_h2
+domain: archaea
+genetic_code: 11
+description: >
+  H2 + CO2 → CH4 的氢营养产甲烷古菌。本例 = MC3。
+
+medium:
+  peptide_pathway: false
+  uptake:
+    - {cpd: cpd11640, lb: -1000, ub: 0}   # H2（能源）
+    - {cpd: cpd00011, lb: -1000, ub: 0}   # CO2（碳源）
+  seal_exchange: []
+  seal_reactions: []
+
+thermo:
+  donor: H+/H2          # H2 是被消耗的电子供体
+  acceptor: CO2/CH4
+
+expected:
+  auxotrophies: []
+  growth_doubling_days: [16]
+
+substrates_to_test:
+  - {cpd: cpd11640, name: "H2 (+CO2)"}
+  - {cpd: cpd00011, name: "CO2 (+H2)"}

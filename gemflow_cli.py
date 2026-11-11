@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""gemflow command-line interface (server-friendly, no web app)."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+import gemflow_workflow as w
+import gemflow_correct as gc
+import gemflow_community as comm
+
+
+def _json(x):
+    print(json.dumps(x, ensure_ascii=False, indent=2, default=str))
+    return 0
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="gemflow",
+        description="Genome -> gapseq GEM -> evidence-driven curation -> community",
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("init", help="start a run from a genome")
+    s.add_argument("genome")
+    s.add_argument("--domain-hint", default="")
+    s.add_argument("--run-id", default="")
+    s.set_defaults(func=lambda a: _json(w.init_run(a.genome, a.domain_hint, a.run_id)))
+
+    s = sub.add_parser("configure", help="write gapseq_config.yaml")
+    s.add_argument("run_id")
+    s.add_argument("--domain", default="auto")
+    s.add_argument("--profile", default="")
+    s.add_argument("--bitscore", type=int, default=200)
+    s.add_argument("--pathways", default="all")
+    s.add_argument("--medium", default="auto")
+    s.add_argument("--threads", type=int, default=0)
+    s.add_argument("--auto-promote", action="store_true")
+    s.add_argument("--interactive", action="store_true",
+                   help="pause after every stage and ask questions")
+    s.set_defaults(func=lambda a: _json(w.configure_run(
+        a.run_id, a.domain, a.bitscore, a.pathways, a.medium, a.threads,
+        a.profile, a.auto_promote, a.interactive)))
+
+    s = sub.add_parser("start", help="start/resume the next stage(s)")
+    s.add_argument("run_id")
+    s.set_defaults(func=lambda a: _json(w.start_run(a.run_id)))
+
+    s = sub.add_parser("status", help="show stage status and pending question")
+    s.add_argument("run_id")
+    s.set_defaults(func=lambda a: _json(w.status_run(a.run_id)))
+
+    s = sub.add_parser("continue", help="answer the pending question and run next stage")
+    s.add_argument("run_id")
+    s.add_argument("--answers", default="{}", help='JSON, e.g. \'{"domain":"Bacteria","bitscore":200}\'')
+    s.set_defaults(func=lambda a: _json(w.continue_run(a.run_id, json.loads(a.answers))))
+
+    s = sub.add_parser("analyze", help="run downstream probes")
+    s.add_argument("run_id")
+    s.add_argument("--analyses", default="",
+                   help="comma list; default substrate_screen,auxotrophy_dropone,fva,knockout_essential,thermo")
+    s.set_defaults(func=lambda a: _json(w.analyze_run(
+        a.run_id, [x.strip() for x in a.analyses.split(",") if x.strip()] or None)))
+
+    s = sub.add_parser("diagnose", help="R1-R7 contradiction candidates")
+    s.add_argument("run_id")
+    s.set_defaults(func=lambda a: _json(gc.diagnose(a.run_id)))
+
+    s = sub.add_parser("import-eggnog", help="import eggNOG-mapper TSV")
+    s.add_argument("run_id")
+    s.add_argument("tsv")
+    s.set_defaults(func=lambda a: _json(gc.import_eggnog_tsv(a.run_id, a.tsv)))
+
+    s = sub.add_parser("import-interpro", help="import InterProScan TSV")
+    s.add_argument("run_id")
+    s.add_argument("tsv")
+    s.set_defaults(func=lambda a: _json(gc.import_interpro_tsv(a.run_id, a.tsv)))
+
+    s = sub.add_parser("annotations", help="query annotation evidence")
+    s.add_argument("run_id")
+    s.add_argument("--gene", default="")
+    s.add_argument("--ko", default="")
+    s.add_argument("--ec", default="")
+    s.set_defaults(func=lambda a: _json(gc.query_annotations(a.run_id, a.gene, a.ko, a.ec)))
+
+    s = sub.add_parser("table-rule", help="R5/R6 promote/demote a gapseq table row")
+    s.add_argument("run_id")
+    s.add_argument("--action", required=True, choices=["promote_table_row", "demote_table_row"])
+    s.add_argument("--match", required=True, help='JSON, e.g. \'{"rxn":"..."}\'')
+    s.add_argument("--evidence", required=True)
+    s.add_argument("--bitscore", type=float, default=200)
+    s.add_argument("--confidence", default="high")
+    s.set_defaults(func=lambda a: _json(gc.table_rule(
+        a.run_id, a.action, json.loads(a.match), a.evidence, a.bitscore, a.confidence)))
+
+    s = sub.add_parser("add-reaction", help="R7 append a reaction row")
+    s.add_argument("run_id")
+    s.add_argument("--row", required=True, help='JSON with rxn/ec/name[/pathway]')
+    s.add_argument("--evidence", required=True)
+    s.set_defaults(func=lambda a: _json(gc.add_reaction_row(
+        a.run_id, json.loads(a.row), a.evidence)))
+
+    s = sub.add_parser("community", help="build and simulate a 2+ species community")
+    s.add_argument("--run-ids", nargs="+", required=True)
+    s.add_argument("--tags", nargs="*", default=None)
+    s.add_argument("--medium", default="", help='JSON, e.g. \'{"cpd00027":[-10,0]}\'')
+    s.add_argument("--community-id", default="")
+    s.add_argument("--fixed-value", type=float, default=0.05)
+    s.set_defaults(func=lambda a: _json(comm.simulate(
+        a.run_ids, a.tags, json.loads(a.medium) if a.medium else None,
+        community_id=a.community_id, fixed_value=a.fixed_value)))
+
+    s = sub.add_parser("report", help="write report.md")
+    s.add_argument("run_id")
+    s.set_defaults(func=lambda a: _json(w.report_run(a.run_id)))
+
+    s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
+    s.add_argument("genome")
+    s.add_argument("--domain-hint", default="")
+    s.add_argument("--profile", default="")
+    s.add_argument("--bitscore", type=int, default=200)
+    s.add_argument("--pathways", default="all")
+    s.add_argument("--medium", default="auto")
+    s.add_argument("--threads", type=int, default=16)
+    s.add_argument("--auto-promote", action="store_true")
+    s.set_defaults(func=lambda a: _json(w.auto_run(
+        a.genome, a.domain_hint, a.profile, a.bitscore, a.pathways,
+        a.medium, a.threads, a.auto_promote, True)))
+
+    s = sub.add_parser("rules", help="print R1-R7 table")
+    s.set_defaults(func=lambda a: _json(gc.RULES))
+
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except Exception as exc:
+        print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False),
+              file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

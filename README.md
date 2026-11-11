@@ -1,0 +1,307 @@
+# gemflow-skill
+
+**Genome → gapseq GEM → evidence-driven curation → analysis → community.**
+A server-deployable agent skill + CLI. No web app required.
+
+This repository packages the gemflow workflow as:
+
+| Layer | What it is |
+|---|---|
+| `SKILL.md` | the procedure an LLM agent follows (stages, questions, R1–R7 rules) |
+| `gemflow` CLI | deterministic execution: gapseq, Cobra, curation, community |
+| `gemflow/` | reusable core: medium, FBA, FVA, knockout, thermo, profiles |
+| `scripts/` | server install + database download + health check |
+
+The skill does **not** replace gapseq or Cobra. It tells the agent *when* to run
+them and *how* to turn annotation/literature evidence into auditable edits.
+
+## 1. Server requirements
+
+- Linux (x86_64), conda/mamba (Miniforge recommended)
+- Python 3.11
+- gapseq 2.x + reference sequences (downloaded by `scripts/install_gapseq.sh`)
+- ~40–80 GB free for gapseq + optional eggNOG DB
+- Network access for the initial database download
+- Optional: eggNOG-mapper, InterProScan, memote
+
+## 2. Install
+
+```bash
+git clone <your-repo-url> gemflow-skill
+cd gemflow-skill
+
+# Python/Cobra environment
+conda env create -f environment.yml
+conda activate gemflow
+pip install -e .
+
+# gapseq + reference DB
+bash scripts/install_gapseq.sh
+
+# optional: local eggNOG-mapper DB
+bash scripts/install_annotation_tools.sh
+
+# health check (never prints secrets)
+bash scripts/check_server.sh
+```
+
+Put run/data outside the repo:
+
+```bash
+export GEMFLOW_HOME="$PWD"
+export GEMFLOW_RUNS=/data/gemflow/runs
+export GEMFLOW_DATA=/data/gemflow/data
+mkdir -p "$GEMFLOW_RUNS" "$GEMFLOW_DATA"
+```
+
+Add the exports to `~/.bashrc` or a systemd unit.
+
+## 3. DeepSeek API key (safe on a server)
+
+The **CLI does not call an LLM**; gapseq/Cobra are deterministic. The LLM is the
+agent host that reads `SKILL.md` and runs the CLI (Claude Code, DSH, Cursor, or
+your own agent).
+
+Never commit a key. Use an environment variable or a root-only file:
+
+```bash
+mkdir -p ~/.config/gemflow
+cat > ~/.config/gemflow/deepseek.env <<'EOF'
+DEEPSEEK_API_KEY=sk-...
+GEMFLOW_LLM_BASE_URL=https://api.deepseek.com/v1
+GEMFLOW_LLM_MODEL=deepseek-chat
+EOF
+chmod 600 ~/.config/gemflow/deepseek.env
+```
+
+Load it only in the agent process:
+
+```bash
+set -a; source ~/.config/gemflow/deepseek.env; set +a
+```
+
+Rules:
+
+- `.env` and `*.key` are in `.gitignore`; never commit them.
+- Do not pass the key as a CLI argument (it lands in shell history/process list).
+- Do not print it; `scripts/check_server.sh` only reports `<set>`.
+- If the agent host has its own provider configuration (DSH/Claude), use that
+  instead; the skill only needs the model to be able to run shell commands.
+- For a shared server, run the agent as a dedicated user and keep the key file
+  `0600`.
+
+## 4. Quick start: one genome
+
+```bash
+# Start a run (GCF accession or local .fna)
+gemflow init GCF_000009045.1 --domain-hint Bacteria
+
+# Configure (non-interactive)
+gemflow configure RUN_ID \
+  --domain Bacteria --profile heterotroph_glucose \
+  --bitscore 200 --pathways all --medium auto --threads 16
+
+# Launch; gapseq runs detached
+gemflow start RUN_ID
+gemflow status RUN_ID
+```
+
+Fully automatic:
+
+```bash
+gemflow auto GCF_000009045.1 --domain-hint Bacteria --threads 16
+```
+
+`auto` runs init → configure → start; when the model appears it can analyze
+(the watcher lives as long as the CLI process, so on a server prefer running
+`gemflow analyze RUN_ID` from cron/systemd after `status` says `done`).
+
+## 5. Interactive mode: confirm every stage
+
+This is the mode an agent should use when the user wants to approve parameters:
+
+```bash
+gemflow configure RUN_ID --interactive --threads 16
+gemflow start RUN_ID
+gemflow status RUN_ID
+# -> status contains a "question" (find DB, bitscore, pathways, threads)
+gemflow continue RUN_ID --answers '{"domain":"Bacteria","bitscore":200,"pathways":"all","threads":16}'
+gemflow status RUN_ID
+# -> next question (find-transport, draft -b, medium upload, fill -b, analyses)
+```
+
+Stage order:
+
+```text
+find -> find-transport -> pre-draft -> draft -> medium -> fill -> analyze
+```
+
+Questions:
+
+| Stage | Question |
+|---|---|
+| find | Bacteria/Archaea, bitscore, pathways, threads |
+| find-transport | transporter bitscore |
+| draft | `-b auto` / 50 / 100 |
+| medium | `auto` or upload a `medium.csv` path |
+| fill | `bcore` (`-b`, default 50) |
+| analyze | probes (substrate/auxotrophy/FVA/knockout/thermo) |
+
+The runner writes a pause marker after each completed stage, so a server restart
+does not lose completed stages.
+
+## 6. Annotation + evidence-driven correction
+
+gapseq `find` already uses KOfam. eggNOG/InterPro are the **second evidence
+source**, not a replacement.
+
+```bash
+# Option A: local eggNOG-mapper output
+emapper.py -i genome.faa --data_dir /data/gemflow/data/eggnog -o eggnog --cpu 16
+gemflow import-eggnog RUN_ID eggnog.emapper.annotations
+
+# Option B: InterProScan TSV (local or EBI)
+gemflow import-interpro RUN_ID interpro.tsv
+
+# Query
+gemflow annotations RUN_ID --ec 1.2.3.4
+
+# Diagnose model-vs-evidence contradictions
+gemflow diagnose RUN_ID
+```
+
+Rules:
+
+| Rule | Trigger | Action |
+|---|---|---|
+| R1 | substrate no-growth, literature says grows | lower bitscore / re-find |
+| R2 | auxotroph, literature says prototroph | lower bitscore or add biosynthesis |
+| R3 | FVA obligate product, organism shouldn't make it | seal exchange/reaction |
+| R4 | O2/medium contradicts physiology | set medium |
+| R5 | table row bad/no_blast but high-confidence annotation | promote `status` + `bitscore` |
+| R6 | table row good_blast but evidence says absent | demote `status` + `bitscore` |
+| R7 | reaction absent from table, template known | append row |
+
+Commands:
+
+```bash
+# R5: promote an existing table row
+gemflow table-rule RUN_ID \
+  --action promote_table_row \
+  --match '{"rxn":"PROTOPORGENOXI-RXN"}' \
+  --evidence "eggNOG K... / InterPro IPR..." \
+  --bitscore 250 --confidence high
+
+# R6: demote
+gemflow table-rule RUN_ID --action demote_table_row \
+  --match '{"rxn":"..."}' --evidence "no KO/domain hit"
+
+# R7: append a new reaction row (rxn + ec + name required)
+gemflow add-reaction RUN_ID \
+  --row '{"rxn":"RXN_NEW","ec":"1.2.3.4","name":"enzyme","pathway":"PWY"}' \
+  --evidence "literature + template"
+
+# Always re-run draft/medium/fill after a table edit
+gemflow start RUN_ID
+```
+
+`pre-draft` (between find-transport and draft) reads `annotations.tsv`, compares
+`status=bad_blast/no_blast` rows, writes `pre_draft_audit.tsv` and
+`pre_draft_candidates.tsv`, and can promote before draft if
+`--auto-promote` was set at configure time.
+
+> **Batch annotation caveat**: the MCP/remote lookup tools are interactive, not
+> whole-genome annotators. For 2,000+ proteins use local eggNOG-mapper /
+> InterProScan, or the EBI batch service. The skill never fabricates a hit.
+
+## 7. Analysis
+
+```bash
+gemflow analyze RUN_ID
+# substrate_screen, auxotrophy_dropone, FVA, knockout, thermo
+gemflow report RUN_ID
+```
+
+Outputs in `$GEMFLOW_RUNS/RUN_ID/`:
+
+```text
+model.xml / model_curated_*.xml
+analysis/summary.json
+analysis/*.tsv
+annotations.tsv
+curation_log.md
+literature_facts.json
+report.md
+```
+
+## 8. Community modeling (2+ species)
+
+Community = shared lumen. Each member model keeps its intracellular
+compartment; extracellular metabolites merge into `lumen`, so A's export can be
+B's import.
+
+```bash
+gemflow community \
+  --run-ids RUN_A RUN_B \
+  --tags bsub llac \
+  --medium '{"cpd00027":[-10,0],"cpd00007":[-10,0],"cpd00028":[-1,0]}' \
+  --community-id my_community
+```
+
+Outputs:
+
+```text
+runs/my_community/community_model.xml
+runs/my_community/simulation.json
+runs/my_community/report.md
+```
+
+`simulation.json` contains:
+
+- `total_biomass`, `per_species`
+- `crossfeed`: metabolites exported by one species and imported by another
+- `tradeoff`: biomass-weight Pareto sweep
+- `ratio_sweep`: fixed-ratio feasibility
+
+Interpretation:
+
+- known consortium → compare with measured growth/ratio/metabolites
+- unknown pair → treat as **hypothesis generation**, not a validated prediction
+- always run medium/uptake sensitivity; dFBA parameters need experimental data
+
+## 9. Optional MCP server
+
+The CLI is enough for a skill. If you want MCP tools for Claude/DSH, wrap the
+same functions in your MCP server; the `gemflow` package and CLI are the
+deterministic core. Keep the MCP server in the same conda env and pass
+`GEMFLOW_HOME` / `GEMFLOW_RUNS` in its environment.
+
+## 10. Validation honesty
+
+A model that runs is not a validated model. The repository reports:
+
+- substrate utilization (model vs literature/experiment)
+- auxotrophy (drop-one)
+- essential genes (needs experimental library overlap)
+- growth rate (needs defined-medium measurement)
+
+Until those comparisons exist, label results **case study / literature sanity
+check**, not experimental validation.
+
+## 11. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `gapseq: command not found` | `conda activate gapseq2`; check `scripts/install_gapseq.sh` |
+| `gapseq update-sequences` fails | network/Zenodo; use a mirror or copy `dat/seq` from another server |
+| `No space left` | put `GEMFLOW_RUNS`/`GEMFLOW_DATA` on a large disk |
+| `draft` R segfault | rerun once; if persistent reduce complexity / check memory |
+| `emapper.py` DB missing | `download_eggnog_data.py -y --data_dir /data/gemflow/data/eggnog` |
+| eggNOG remote MCP vs local DB | remote lookup is per-protein; local mapper is batch |
+| API key leaked in shell history | rotate key; use `~/.config/gemflow/deepseek.env` |
+
+## License
+
+Code in this repository is MIT. gapseq, eggNOG-mapper, InterProScan, Cobra,
+memote and reference databases have their own licenses; check them before
+redistribution or commercial deployment.

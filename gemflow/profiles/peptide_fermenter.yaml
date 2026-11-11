@@ -1,0 +1,37 @@
+# 肽发酵古菌（如 Thermococcus / SC1）
+name: peptide_fermenter
+domain: archaea
+genetic_code: 11        # 古菌普遍用 11 表；含吡咯赖氨酸的谱系（部分 Methanosarcina）才用 22
+description: >
+  蛋白肽为唯一碳/能源的发酵古菌，产 H2/CO2、不产甲烷。
+  本例 = SC1。培养基为肽（casamino acid 组成），需封死 gapseq 误加的甲烷伪反应。
+
+medium:
+  peptide_pathway: true
+  peptide_composition: casamino
+  uptake:
+    - {cpd: cpd11617, lb: -10, ub: 0}   # 寡肽（唯一碳/能源）
+
+  # gapseq 给 SC1 误加了甲烷转运 + 交换 → 封死，否则探针跑出「SC1 产甲烷」假阳性
+  seal_exchange:
+    - cpd01024                            # 甲烷
+  seal_reactions:
+    - rxn10471_c0
+    - rxn10470_c0
+
+thermo:
+  donor: NAD+/NADH      # 论文 Table 19：氢化酶 Group 3b = NAD(P) 偶联（模型却是 Fd→H2，待对齐）
+  acceptor: H+/H2
+
+# 预期表型（从文献提取，供「模型 vs 证据」对照；校对时填入论文 S-Table 的 11 个必需 AA）
+expected:
+  auxotrophies: []      # 例：Val, Ile, Leu, ...（论文 11 必需 AA，待填）
+  growth_doubling_days: [14, 20]
+
+# 该菌该重点筛的底物（覆盖 substrate_panel 默认）
+substrates_to_test:
+  - {cpd: cpd11617, name: "Oligopeptide (generic)"}
+  - {cpd: cpd00027, name: "D-Glucose"}
+  - {cpd: cpd00089, name: "Acetate"}
+  - {cpd: cpd00023, name: "L-Glutamate"}
+  - {cpd: cpd00035, name: "L-Alanine"}

@@ -1,0 +1,14 @@
+name: gemflow
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - cobra>=0.29
+  - numpy
+  - pandas
+  - pyyaml
+  - pytest
+  - pip
+  - pip:
+      - mcp>=2.0
