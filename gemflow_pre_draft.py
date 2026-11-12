@@ -65,7 +65,8 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
                 "promoted": 0, "error": "empty table"}
 
     header = ["pathway", "rxn", "name", "ec", "qseqid", "query_id", "status",
-              "bitscore", "annotation_source", "annotation_hit", "action", "row_index"]
+              "bitscore", "annotation_source", "annotation_hit", "match_type",
+              "action", "row_index"]
     candidates, audit = [], []
     for row_index, r in enumerate(rows):
         status = (r.get("status") or "").strip()
@@ -78,31 +79,40 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
         if bits >= threshold:
             continue
         query_id = _query_id(r)
-        # Gene-level exact match is stronger than EC-only matching.
+        row_ec = r.get("ec", "")
+        # A gene match alone is too broad: the table row's EC must also be
+        # compatible with the annotation's EC. Otherwise one gene promotes
+        # every reaction row it happens to hit.
         hit = None
-        for x in anns:
-            gene = (x.get("gene") or "").strip()
-            if gene and gene == query_id:
+        match_type = ""
+        gene_hits = [x for x in anns
+                     if (x.get("gene") or "").strip() == query_id]
+        for x in gene_hits:
+            if _match_ec(row_ec, x.get("ec", "")):
                 hit = x
+                match_type = "gene+EC"
                 break
-        if hit is None:
+        if hit is None and not gene_hits:
             for x in anns:
-                if _match_ec(r.get("ec", ""), x.get("ec", "")):
+                if _match_ec(row_ec, x.get("ec", "")):
                     hit = x
+                    match_type = "EC-only"
                     break
         base = {
             "pathway": r.get("pathway", ""), "rxn": r.get("rxn", ""),
-            "name": r.get("name", ""), "ec": r.get("ec", ""),
+            "name": r.get("name", ""), "ec": row_ec,
             "qseqid": r.get("qseqid", ""), "query_id": query_id,
             "status": status, "bitscore": r.get("bitscore", ""),
             "row_index": row_index,
         }
         if not hit:
+            action = "gene_ec_mismatch" if gene_hits else "no_annotation_hit"
             audit.append(dict(base, annotation_source="", annotation_hit="",
-                              action="no_annotation_hit"))
+                              match_type="", action=action))
             continue
         row = dict(base, annotation_source=hit.get("source", ""),
                    annotation_hit=hit.get("ec", "") or hit.get("gene", ""),
+                   match_type=match_type,
                    action="promote" if auto_promote else "candidate")
         candidates.append(row)
         audit.append(row)
@@ -186,6 +196,7 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
         f"- selected for this run: {len(selected)}",
         f"- promoted now: {promoted}",
         f"- low-confidence rows without annotation: {sum(1 for a in audit if a['action'] == 'no_annotation_hit')}",
+        f"- gene matched but row EC incompatible: {sum(1 for a in audit if a['action'] == 'gene_ec_mismatch')}",
         f"- annotation hits without a table row (EC only): {len(without_row)}",
         f"- annotation records without EC (KO-only, cannot map to a reaction): {without_ec}",
         "",
@@ -218,6 +229,7 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
             "candidates": len(candidates), "candidate_reactions": len(best_by_rxn),
             "selected": len(selected), "promoted": promoted,
             "no_annotation_hit": sum(1 for a in audit if a["action"] == "no_annotation_hit"),
+            "gene_ec_mismatch": sum(1 for a in audit if a["action"] == "gene_ec_mismatch"),
             "annotations_without_row": len(without_row),
             "annotations_without_ec": without_ec,
             "report": str(d / "pre_draft_report.md")}
