@@ -35,11 +35,16 @@ def read_table(path: Path):
 
 
 def _match_ec(table_ec: str, ann_ec: str) -> bool:
+    """Exact EC match only.
+
+    Prefix matching made '1.1.1' match every '1.1.1.x' dehydrogenase and
+    promoted thousands of decoy rows. Require the same complete EC number.
+    """
     table_ec = (table_ec or "").strip()
     ann_ec = (ann_ec or "").strip()
-    if not table_ec or not ann_ec:
+    if not table_ec or not ann_ec or table_ec == "-" or ann_ec == "-":
         return False
-    return table_ec.startswith(ann_ec) or ann_ec.startswith(table_ec)
+    return table_ec == ann_ec
 
 
 def _query_id(row: dict) -> str:
