@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Community MVP: build a shared-lumen community from two or more gemflow runs.
+"""Community MVP: build a shared-lumen community from gemflow runs or SBML models.
 
 This wraps gemflow/community/community.py (shared lumen, cross-feeding) and
-adds run loading, shared-medium handling, simulation, and a JSON report.
+adds run/model loading, shared-medium handling, simulation, and a JSON report.
 """
 from __future__ import annotations
 
@@ -59,27 +59,22 @@ def _close_species_exchanges(community, keep: set[str] | None = None) -> None:
             rxn.bounds = (0.0, 0.0)
 
 
-def build_from_runs(run_ids: list[str], tags: list[str] | None = None,
-                    medium: dict | None = None, objective: str = "sum",
-                    community_id: str = "") -> dict:
-    """Build a shared-lumen community from existing gemflow runs."""
-    if len(run_ids) < 2:
-        raise ValueError("community needs at least two run_ids")
-    tags = tags or [f"sp{i}" for i in range(len(run_ids))]
-    if len(tags) != len(run_ids):
-        raise ValueError("tags length must match run_ids")
-    models = []
-    members = []
-    bio_orig = []
-    for rid, tag in zip(run_ids, tags):
-        model, path = _load_member(rid)
-        models.append(model)
-        bio_orig.append(_biomass_reaction(model))
-        members.append({"run_id": rid, "tag": tag, "model": str(path)})
+def _default_medium() -> dict:
+    return {"cpd00027": (-10.0, 0.0), "cpd00007": (-10.0, 0.0),
+            "cpd00028": (-1.0, 0.0)}
 
-    medium = medium or {"cpd00027": (-10.0, 0.0), "cpd00007": (-10.0, 0.0),
-                        "cpd00028": (-1.0, 0.0)}
-    community, info = build_community(models, tags=tags, medium=None, objective=objective)
+
+def _build_loaded(models: list, members: list[dict], tags: list[str],
+                  medium: dict | None, objective: str, community_id: str) -> dict:
+    if len(models) < 2:
+        raise ValueError("community needs at least two members")
+    if len(tags) != len(models):
+        raise ValueError("tags length must match members")
+    medium = medium or _default_medium()
+    bio_orig = [_biomass_reaction(m) for m in models]
+
+    community, info = build_community(models, tags=tags, medium=None,
+                                      objective=objective)
     bio_ids = [f"{tag}_{bid}" for tag, bid in zip(tags, bio_orig)]
     _close_species_exchanges(community, keep=set(bio_ids))
     add_lumen_medium(community, medium)
@@ -96,19 +91,47 @@ def build_from_runs(run_ids: list[str], tags: list[str] | None = None,
     out.mkdir(parents=True, exist_ok=True)
     cobra.io.write_sbml_model(community, str(out / "community_model.xml"))
     payload = {"community_id": cid, "members": members, "medium": medium,
-               "tags": tags, "biomass": info.get("biomass"),
-               "lumen": LUMEN, "n_reactions": len(community.reactions),
+               "tags": tags, "biomass": bio_ids, "lumen": LUMEN,
+               "n_reactions": len(community.reactions),
                "n_metabolites": len(community.metabolites)}
-    (out / "members.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2),
-                                      encoding="utf-8")
+    (out / "members.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"community": community, "info": info, "path": str(out), **payload}
 
 
-def simulate(run_ids: list[str], tags: list[str] | None = None,
-             medium: dict | None = None, community_id: str = "",
-             fixed_value: float = 0.05) -> dict:
-    """Build + FBA + crossfeed + ratio/tradeoff, write simulation.json."""
-    built = build_from_runs(run_ids, tags, medium, community_id=community_id)
+def build_from_runs(run_ids: list[str], tags: list[str] | None = None,
+                    medium: dict | None = None, objective: str = "sum",
+                    community_id: str = "") -> dict:
+    """Build a shared-lumen community from existing gemflow runs."""
+    if len(run_ids) < 2:
+        raise ValueError("community needs at least two run_ids")
+    tags = tags or [f"sp{i}" for i in range(len(run_ids))]
+    models, members = [], []
+    for rid, tag in zip(run_ids, tags):
+        model, path = _load_member(rid)
+        models.append(model)
+        members.append({"run_id": rid, "tag": tag, "model": str(path)})
+    return _build_loaded(models, members, tags, medium, objective, community_id)
+
+
+def build_from_models(model_paths: list[str], tags: list[str] | None = None,
+                      medium: dict | None = None, objective: str = "sum",
+                      community_id: str = "") -> dict:
+    """Build a community from bare SBML models (no gemflow run required)."""
+    if len(model_paths) < 2:
+        raise ValueError("community needs at least two model paths")
+    tags = tags or [f"sp{i}" for i in range(len(model_paths))]
+    models, members = [], []
+    for path, tag in zip(model_paths, tags):
+        p = Path(path).expanduser()
+        if not p.exists():
+            raise ValueError(f"model not found: {p}")
+        models.append(cobra.io.read_sbml_model(str(p)))
+        members.append({"run_id": "", "tag": tag, "model": str(p)})
+    return _build_loaded(models, members, tags, medium, objective, community_id)
+
+
+def _simulate_built(built: dict, fixed_value: float = 0.05) -> dict:
     community = built["community"]
     info = built["info"]
     sol = growth(community)
@@ -138,12 +161,13 @@ def simulate(run_ids: list[str], tags: list[str] | None = None,
         "model": str(Path(built["path"]) / "community_model.xml"),
     }
     out = Path(built["path"])
-    (out / "simulation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2),
-                                         encoding="utf-8")
+    (out / "simulation.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8")
     lines = [
         f"# Community {built['community_id']}",
         "",
-        f"- members: {', '.join(m['run_id'] for m in built['members'])}",
+        f"- members: {', '.join(m.get('run_id') or m.get('tag', '') for m in built['members'])}",
         f"- status: {sol.status}",
         f"- total biomass: {result['total_biomass']}",
         f"- per species: {json.dumps(per_species, ensure_ascii=False)}",
@@ -153,3 +177,19 @@ def simulate(run_ids: list[str], tags: list[str] | None = None,
         lines.append(f"  - {c['metabolite']}: export {c['exported_by'][:2]} → import {c['imported_by'][:2]}")
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return result
+
+
+def simulate(run_ids: list[str], tags: list[str] | None = None,
+             medium: dict | None = None, community_id: str = "",
+             fixed_value: float = 0.05) -> dict:
+    """Build from runs + FBA + crossfeed + ratio/tradeoff."""
+    built = build_from_runs(run_ids, tags, medium, community_id=community_id)
+    return _simulate_built(built, fixed_value)
+
+
+def simulate_models(model_paths: list[str], tags: list[str] | None = None,
+                    medium: dict | None = None, community_id: str = "",
+                    fixed_value: float = 0.05) -> dict:
+    """Build from bare SBML models + FBA + crossfeed + ratio/tradeoff."""
+    built = build_from_models(model_paths, tags, medium, community_id=community_id)
+    return _simulate_built(built, fixed_value)

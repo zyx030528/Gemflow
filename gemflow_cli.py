@@ -157,14 +157,28 @@ def build_parser():
         a.run_id, json.loads(a.row), a.evidence)))
 
     s = sub.add_parser("community", help="build and simulate a 2+ species community")
-    s.add_argument("--run-ids", nargs="+", required=True)
+    s.add_argument("--run-ids", nargs="+", default=None)
+    s.add_argument("--model-paths", nargs="+", default=None,
+                   help="bare SBML models; no gemflow run required")
     s.add_argument("--tags", nargs="*", default=None)
     s.add_argument("--medium", default="", help='JSON, e.g. \'{"cpd00027":[-10,0]}\'')
     s.add_argument("--community-id", default="")
     s.add_argument("--fixed-value", type=float, default=0.05)
-    s.set_defaults(func=lambda a: _json(comm.simulate(
-        a.run_ids, a.tags, json.loads(a.medium) if a.medium else None,
-        community_id=a.community_id, fixed_value=a.fixed_value)))
+
+    def _community(a):
+        if a.model_paths:
+            return _json(comm.simulate_models(
+                a.model_paths, a.tags,
+                json.loads(a.medium) if a.medium else None,
+                community_id=a.community_id, fixed_value=a.fixed_value))
+        if a.run_ids:
+            return _json(comm.simulate(
+                a.run_ids, a.tags,
+                json.loads(a.medium) if a.medium else None,
+                community_id=a.community_id, fixed_value=a.fixed_value))
+        raise ValueError("provide --run-ids or --model-paths")
+
+    s.set_defaults(func=_community)
 
     s = sub.add_parser("report", help="write report.md")
     s.add_argument("run_id")
