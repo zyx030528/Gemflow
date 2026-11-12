@@ -157,6 +157,8 @@ def build_parser():
         a.run_id, json.loads(a.row), a.evidence)))
 
     s = sub.add_parser("community", help="build and simulate a 2+ species community")
+    s.add_argument("--config", default="",
+                   help="YAML/JSON consortium config (members + medium + policies)")
     s.add_argument("--run-ids", nargs="+", default=None)
     s.add_argument("--model-paths", nargs="+", default=None,
                    help="bare SBML models; no gemflow run required")
@@ -166,6 +168,8 @@ def build_parser():
     s.add_argument("--fixed-value", type=float, default=0.05)
 
     def _community(a):
+        if a.config:
+            return _json(comm.simulate_config(a.config, fixed_value=a.fixed_value))
         if a.model_paths:
             return _json(comm.simulate_models(
                 a.model_paths, a.tags,
@@ -176,7 +180,7 @@ def build_parser():
                 a.run_ids, a.tags,
                 json.loads(a.medium) if a.medium else None,
                 community_id=a.community_id, fixed_value=a.fixed_value))
-        raise ValueError("provide --run-ids or --model-paths")
+        raise ValueError("provide --config, --run-ids or --model-paths")
 
     s.set_defaults(func=_community)
 

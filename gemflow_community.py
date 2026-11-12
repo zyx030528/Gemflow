@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import cobra
+import yaml
 
 import gemflow_workflow as w
 from gemflow.community.community import (
@@ -213,3 +214,97 @@ def simulate_models(model_paths: list[str], tags: list[str] | None = None,
     """Build from bare SBML models + FBA + crossfeed + ratio/tradeoff."""
     built = build_from_models(model_paths, tags, medium, community_id=community_id)
     return _simulate_built(built, fixed_value)
+
+
+def load_community_config(path: str) -> dict:
+    """Load a generic consortium YAML/JSON config.
+
+    Minimal schema (policies are validated but applied incrementally):
+      community_id: name
+      members:
+        - tag: bsub
+          model: /path/bsub.xml
+      medium:
+        mode: auto | explicit
+        explicit: {cpd00027: [-10, 0]}
+      objective: sum
+      policies: {...}
+    """
+    p = Path(path).expanduser().resolve()
+    if not p.exists():
+        raise ValueError(f"community config not found: {p}")
+    with p.open(encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    members = cfg.get("members") or []
+    if not isinstance(members, list) or len(members) < 2:
+        raise ValueError("config.members must list at least two members")
+    out_members = []
+    for i, m in enumerate(members):
+        if isinstance(m, str):
+            model = m
+            tag = Path(model).stem
+        elif isinstance(m, dict):
+            model = m.get("model") or m.get("path")
+            tag = m.get("tag") or f"sp{i}"
+        else:
+            raise ValueError(f"invalid member entry: {m!r}")
+        if not model:
+            raise ValueError(f"member {i} has no model path")
+        mp = Path(model).expanduser()
+        if not mp.is_absolute():
+            mp = (p.parent / mp).resolve()
+        if not mp.exists():
+            raise ValueError(f"member model not found: {mp}")
+        out_members.append({"tag": str(tag), "model": str(mp)})
+
+    medium_cfg = cfg.get("medium")
+    medium = None
+    if medium_cfg:
+        if not isinstance(medium_cfg, dict):
+            raise ValueError("config.medium must be a mapping")
+        mode = (medium_cfg.get("mode") or "auto").lower()
+        if mode == "auto":
+            medium = None
+        elif mode == "explicit":
+            raw = medium_cfg.get("explicit") or {}
+            medium = {}
+            for cpd, bounds in raw.items():
+                if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+                    raise ValueError(f"medium.explicit[{cpd}] must be [lb, ub]")
+                medium[str(cpd)] = (float(bounds[0]), float(bounds[1]))
+        else:
+            raise NotImplementedError(
+                f"medium.mode={mode!r} not implemented yet; use auto or explicit")
+    objective = cfg.get("objective") or "sum"
+    if isinstance(objective, dict):
+        objective = objective.get("mode") or "sum"
+
+    return {
+        "path": str(p),
+        "community_id": cfg.get("community_id") or ("community_" + p.stem),
+        "members": out_members,
+        "tags": [m["tag"] for m in out_members],
+        "model_paths": [m["model"] for m in out_members],
+        "medium": medium,
+        "objective": objective,
+        "policies": cfg.get("policies") or {},
+        "raw": cfg,
+    }
+
+
+def build_config(path: str) -> dict:
+    cfg = load_community_config(path)
+    return build_from_models(cfg["model_paths"], cfg["tags"], cfg["medium"],
+                             objective=cfg["objective"],
+                             community_id=cfg["community_id"])
+
+
+def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
+    cfg = load_community_config(path)
+    built = build_from_models(cfg["model_paths"], cfg["tags"], cfg["medium"],
+                              objective=cfg["objective"],
+                              community_id=cfg["community_id"])
+    result = _simulate_built(built, fixed_value)
+    result["config"] = cfg["path"]
+    result["policies"] = cfg["policies"]
+    return result
