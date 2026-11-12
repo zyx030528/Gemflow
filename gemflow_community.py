@@ -178,6 +178,7 @@ def _simulate_built(built: dict, fixed_value: float = 0.05) -> dict:
         "tradeoff": tradeoff_rows,
         "ratio_sweep": ratio_rows,
         "model": str(Path(built["path"]) / "community_model.xml"),
+        "path": built["path"],
     }
     out = Path(built["path"])
     (out / "simulation.json").write_text(
