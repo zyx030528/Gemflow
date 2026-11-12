@@ -336,9 +336,25 @@ def build_from_models(model_paths: list[str], tags: list[str] | None = None,
                          community_id, policies)
 
 
-def _simulate_built(built: dict, fixed_value: float = 0.05) -> dict:
+def _balance_biomass(community, bio_ids: list[str]) -> None:
+    """SteadyCom-style equal specific growth: bio_1 = bio_2 = ... (1/h)."""
+    if len(bio_ids) < 2:
+        return
+    ref = community.reactions.get_by_id(bio_ids[0])
+    for bid in bio_ids[1:]:
+        var = community.reactions.get_by_id(bid)
+        expr = ref.flux_expression - var.flux_expression
+        community.add_cons_vars(
+            community.problem.Constraint(expr, lb=0.0, ub=0.0))
+
+
+def _simulate_built(built: dict, fixed_value: float = 0.05,
+                    balanced: bool = False) -> dict:
     community = built["community"]
     info = built["info"]
+    bios = info.get("biomass") or []
+    if balanced:
+        _balance_biomass(community, bios)
     sol = growth(community)
     bios = info.get("biomass") or []
     per_species = {}
@@ -495,7 +511,8 @@ def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
     built = _build_loaded(models, members, tags, medium,
                           cfg["objective"], cfg["community_id"],
                           cfg.get("policies"))
-    result = _simulate_built(built, fixed_value)
+    result = _simulate_built(built, fixed_value,
+                            balanced=(cfg["objective"] == "balanced"))
     result["config"] = cfg["path"]
     result["policies"] = cfg["policies"]
     return result
