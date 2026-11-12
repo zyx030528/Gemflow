@@ -130,7 +130,8 @@ def discover_nutrients(model):
     return list(found.values())
 
 
-def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None):
+def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None,
+                       preserve_medium=True):
     """营养缺陷能力探针（canonical drop-one，与论文 S-Table 一致）。
 
     在「无机物 + 20 种游离 AA + 文献常用维生素/核碱基/核苷全开」的定义培养基上，
@@ -140,6 +141,9 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None):
       mu ≥ 0.5×基线     → prototroph（能自己合成）
       no_exchange      → 模型里没有该营养物的胞外交换，无法用 drop-one 测
     extra_nutrients=None 时自动从模型发现（discover_nutrients）。
+
+    preserve_medium=True 时保留 curated 模型里已经打开的 O2/heme 等 exchange；
+    否则 O2 被 base_medium 关掉，好氧菌会出现 mu_base=0、全部假 auxotroph。
     """
     if amino_acids is None:
         amino_acids = [{"cpd": c, "name": AA_NAME[c], "category": "amino_acid"}
@@ -148,9 +152,27 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None):
         extra_nutrients = discover_nutrients(model)
     nutrients = list(amino_acids) + list(extra_nutrients)
 
+    def _bio(m):
+        if "bio1" in m.reactions:
+            return m.reactions.get_by_id("bio1")
+        pos = [r for r in m.reactions if r.objective_coefficient > 0]
+        return pos[0] if pos else m.reactions.get_by_id("bio1")
+
     def complete_medium():
         m = model.copy()
         base_medium(m)               # 无机物开放，其余只出不进
+        if preserve_medium:
+            # keep O2/heme/other curated uptake boundaries
+            for rxn in model.reactions:
+                if len(rxn.metabolites) != 1 or rxn.lower_bound >= 0:
+                    continue
+                met = next(iter(rxn.metabolites))
+                if met.compartment not in ("e0", "e"):
+                    continue
+                cpd = met.id.split("_")[0]
+                rr = find_ex(m, cpd)
+                if rr is not None:
+                    rr.lower_bound = min(rr.lower_bound, rxn.lower_bound)
         for n in nutrients:          # 全部营养物开放为摄取
             r = find_ex(m, n["cpd"])
             if r:
@@ -158,7 +180,7 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None):
         return m
 
     m_base = complete_medium()
-    m_base.objective = m_base.reactions.get_by_id("bio1")
+    m_base.objective = _bio(m_base)
     sol_b = m_base.optimize()
     mu_base = sol_b.objective_value if sol_b.status == "optimal" else 0.0
 
@@ -171,7 +193,7 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None):
         m = complete_medium()
         r = find_ex(m, n["cpd"])
         r.lower_bound = 0.0          # 撤掉这一个营养物
-        m.objective = m.reactions.get_by_id("bio1")
+        m.objective = _bio(m)
         sol = m.optimize()
         mu = sol.objective_value if sol.status == "optimal" else 0.0
         if mu < _EPS:

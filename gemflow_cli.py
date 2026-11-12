@@ -170,6 +170,14 @@ def build_parser():
     s.add_argument("run_id")
     s.set_defaults(func=lambda a: _json(w.report_run(a.run_id)))
 
+    s = sub.add_parser("rebuild", help="after a table edit: reset to draft and restart")
+    s.add_argument("run_id")
+    def _rebuild(a):
+        reset = gc.reset_from_stage(a.run_id, "draft")
+        started = w.start_run(a.run_id)
+        return _json({"reset": reset, "start": started})
+    s.set_defaults(func=_rebuild)
+
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")
     s.add_argument("--domain-hint", default="")
