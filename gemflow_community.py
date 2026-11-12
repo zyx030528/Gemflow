@@ -191,8 +191,60 @@ def _load_model_paths(model_paths: list[str], tags: list[str] | None):
     return models, members, tags
 
 
+def _apply_policies(community, tags: list[str], bio_ids: list[str],
+                    policies: dict | None) -> dict:
+    """Apply consortium-level uptake/external policies.
+
+    Supported (generic, tag-based):
+      seal_uptake: {tag: [organic, cpd00047, ...]}
+      seal_external: [cpd11640, cpd00047]
+    """
+    policies = policies or {}
+    report = {"sealed_uptake": 0, "sealed_external": 0, "crossfeed": policies.get("crossfeed", True)}
+    allowed = set(tags)
+    protected = {"cpd11640", "cpd01024", "cpd00067"}  # H2/CH4/H+ are cross-feed carriers
+
+    for tag, targets in (policies.get("seal_uptake") or {}).items():
+        if tag not in allowed:
+            raise ValueError(f"seal_uptake tag not in members: {tag}")
+        target_set = {str(x) for x in targets}
+        for rxn in community.reactions:
+            if not rxn.id.startswith(tag + "_") or rxn.id in bio_ids:
+                continue
+            for met, coeff in rxn.metabolites.items():
+                if met.compartment != LUMEN:
+                    continue
+                cpd = met.id.split("_")[0]
+                if cpd in protected:
+                    continue
+                selected = cpd in target_set
+                if "organic" in target_set and cpd not in DEFAULT_INORGANIC:
+                    selected = True
+                if not selected:
+                    continue
+                # coeff < 0: metabolite is a reactant; positive flux = uptake.
+                # coeff > 0: metabolite is a product; negative flux = uptake.
+                if coeff < 0:
+                    rxn.upper_bound = 0.0
+                else:
+                    rxn.lower_bound = 0.0
+                report["sealed_uptake"] += 1
+                break
+
+    for cpd in (policies.get("seal_external") or []):
+        rid = f"EX_comm_{cpd}"
+        rxn = community.reactions.get_by_id(rid) if rid in community.reactions else None
+        if rxn is None:
+            rxn = community.reactions.get_by_id(f"EX_{cpd}_e0") if f"EX_{cpd}_e0" in community.reactions else None
+        if rxn is not None:
+            rxn.bounds = (0.0, 0.0)
+            report["sealed_external"] += 1
+    return report
+
+
 def _build_loaded(models: list, members: list[dict], tags: list[str],
-                  medium: dict | None, objective: str, community_id: str) -> dict:
+                  medium: dict | None, objective: str, community_id: str,
+                  policies: dict | None = None) -> dict:
     if len(models) < 2:
         raise ValueError("community needs at least two members")
     if len(tags) != len(models):
@@ -212,6 +264,8 @@ def _build_loaded(models: list, members: list[dict], tags: list[str],
             rxn.upper_bound = 1000.0
     set_objective(community, {bid: 1.0 for bid in bio_ids})
     info["biomass"] = bio_ids
+    policy_report = _apply_policies(community, tags, bio_ids, policies)
+    info["policies"] = policy_report
 
     cid = community_id or ("community_" + time.strftime("%Y%m%d_%H%M%S"))
     out = w.RUNS / cid
@@ -220,7 +274,8 @@ def _build_loaded(models: list, members: list[dict], tags: list[str],
     payload = {"community_id": cid, "members": members, "medium": medium,
                "tags": tags, "biomass": bio_ids, "lumen": LUMEN,
                "n_reactions": len(community.reactions),
-               "n_metabolites": len(community.metabolites)}
+               "n_metabolites": len(community.metabolites),
+               "policy_report": info.get("policies")}
     (out / "members.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"community": community, "info": info, "path": str(out), **payload}
@@ -243,10 +298,11 @@ def build_from_runs(run_ids: list[str], tags: list[str] | None = None,
 
 def build_from_models(model_paths: list[str], tags: list[str] | None = None,
                       medium: dict | None = None, objective: str = "sum",
-                      community_id: str = "") -> dict:
+                      community_id: str = "", policies: dict | None = None) -> dict:
     """Build a community from bare SBML models (no gemflow run required)."""
     models, members, tags = _load_model_paths(model_paths, tags)
-    return _build_loaded(models, members, tags, medium, objective, community_id)
+    return _build_loaded(models, members, tags, medium, objective,
+                         community_id, policies)
 
 
 def _simulate_built(built: dict, fixed_value: float = 0.05) -> dict:
@@ -396,7 +452,8 @@ def build_config(path: str) -> dict:
     medium = cfg["medium"] if cfg["medium"] is not None else _resolve_medium(
         cfg.get("medium_cfg"), models)
     return _build_loaded(models, members, tags, medium,
-                         cfg["objective"], cfg["community_id"])
+                         cfg["objective"], cfg["community_id"],
+                         cfg.get("policies"))
 
 
 def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
@@ -405,7 +462,8 @@ def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
     medium = cfg["medium"] if cfg["medium"] is not None else _resolve_medium(
         cfg.get("medium_cfg"), models)
     built = _build_loaded(models, members, tags, medium,
-                          cfg["objective"], cfg["community_id"])
+                          cfg["objective"], cfg["community_id"],
+                          cfg.get("policies"))
     result = _simulate_built(built, fixed_value)
     result["config"] = cfg["path"]
     result["policies"] = cfg["policies"]
