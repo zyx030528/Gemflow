@@ -34,17 +34,47 @@ def read_table(path: Path):
     return comments, header, rows
 
 
-def _match_ec(table_ec: str, ann_ec: str) -> bool:
-    """Exact EC match only.
+def _ec_values(value: str) -> list[str]:
+    return [x.strip() for x in str(value or "").replace(";", ",").split(",")
+            if x.strip() and x.strip() != "-"]
 
-    Prefix matching made '1.1.1' match every '1.1.1.x' dehydrogenase and
-    promoted thousands of decoy rows. Require the same complete EC number.
-    """
-    table_ec = (table_ec or "").strip()
-    ann_ec = (ann_ec or "").strip()
-    if not table_ec or not ann_ec or table_ec == "-" or ann_ec == "-":
-        return False
-    return table_ec == ann_ec
+
+def _match_ec(table_ec: str, ann_ec: str) -> bool:
+    """Exact EC match (any of comma-separated values on either side)."""
+    return any(t == a for t in _ec_values(table_ec) for a in _ec_values(ann_ec))
+
+
+def _number(value, default=None):
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _quality(hit: dict, max_evalue: float, min_pident: float,
+             min_qcov: float, min_scov: float) -> tuple[bool, str]:
+    """Return (passes, reason). Manual/non-eggnog evidence has no alignment."""
+    source = (hit.get("source") or "").strip().lower()
+    if source != "eggnog":
+        return True, "manual"
+    ev = _number(hit.get("confidence"))
+    pident = _number(hit.get("pident"))
+    qcov = _number(hit.get("qcov"))
+    scov = _number(hit.get("scov"))
+    if ev is None or pident is None or qcov is None or scov is None:
+        return False, "missing_quality"
+    if ev > max_evalue:
+        return False, "evalue"
+    if pident < min_pident:
+        return False, "pident"
+    if qcov < min_qcov:
+        return False, "qcov"
+    if scov < min_scov:
+        return False, "scov"
+    lvl = (hit.get("max_annot_lvl") or "").strip()
+    if lvl.startswith("1|") or "|root" in lvl:
+        return False, "annotation_level"
+    return True, "ok"
 
 
 def _query_id(row: dict) -> str:
@@ -54,7 +84,9 @@ def _query_id(row: dict) -> str:
 
 
 def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
-        only_rxns: set[str] | None = None) -> dict:
+        only_rxns: set[str] | None = None, max_evalue: float = 1e-10,
+        min_pident: float = 30.0, min_qcov: float = 75.0,
+        min_scov: float = 70.0) -> dict:
     d = Path(run_dir)
     tables = sorted(d.glob("*-all-Reactions.tbl"))
     if not tables:
@@ -71,7 +103,7 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
 
     header = ["pathway", "rxn", "name", "ec", "qseqid", "query_id", "status",
               "bitscore", "annotation_source", "annotation_hit", "match_type",
-              "action", "row_index"]
+              "quality", "action", "row_index"]
     candidates, audit = [], []
     for row_index, r in enumerate(rows):
         status = (r.get("status") or "").strip()
@@ -85,24 +117,6 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
             continue
         query_id = _query_id(r)
         row_ec = r.get("ec", "")
-        # A gene match alone is too broad: the table row's EC must also be
-        # compatible with the annotation's EC. Otherwise one gene promotes
-        # every reaction row it happens to hit.
-        hit = None
-        match_type = ""
-        gene_hits = [x for x in anns
-                     if (x.get("gene") or "").strip() == query_id]
-        for x in gene_hits:
-            if _match_ec(row_ec, x.get("ec", "")):
-                hit = x
-                match_type = "gene+EC"
-                break
-        if hit is None and not gene_hits:
-            for x in anns:
-                if _match_ec(row_ec, x.get("ec", "")):
-                    hit = x
-                    match_type = "EC-only"
-                    break
         base = {
             "pathway": r.get("pathway", ""), "rxn": r.get("rxn", ""),
             "name": r.get("name", ""), "ec": row_ec,
@@ -110,14 +124,43 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
             "status": status, "bitscore": r.get("bitscore", ""),
             "row_index": row_index,
         }
+
+        def pick(annotations, match_type):
+            """First annotation passing EC and alignment-quality thresholds."""
+            ec_hits = [x for x in annotations if _match_ec(row_ec, x.get("ec", ""))]
+            reasons = []
+            for x in ec_hits:
+                ok, reason = _quality(x, max_evalue, min_pident, min_qcov, min_scov)
+                if ok:
+                    matched_ec = next((a for a in _ec_values(x.get("ec", ""))
+                                       if a in _ec_values(row_ec)), "")
+                    return x, match_type, matched_ec, "ok"
+                reasons.append(reason)
+            if ec_hits:
+                return None, match_type, "", reasons[0] if reasons else "low_quality"
+            return None, "", "", ""
+
+        gene_hits = [x for x in anns
+                     if (x.get("gene") or "").strip() == query_id]
+        hit, match_type, matched_ec, quality = pick(gene_hits, "gene+EC")
+        if hit is None and not gene_hits:
+            hit, match_type, matched_ec, quality = pick(anns, "EC-only")
+
         if not hit:
-            action = "gene_ec_mismatch" if gene_hits else "no_annotation_hit"
+            if quality in ("evalue", "pident", "qcov", "scov",
+                           "missing_quality", "annotation_level"):
+                action = "low_quality"
+            elif gene_hits:
+                action = "gene_ec_mismatch"
+            else:
+                action = "no_annotation_hit"
             audit.append(dict(base, annotation_source="", annotation_hit="",
-                              match_type="", action=action))
+                              match_type=match_type, quality=quality,
+                              action=action))
             continue
         row = dict(base, annotation_source=hit.get("source", ""),
-                   annotation_hit=hit.get("ec", "") or hit.get("gene", ""),
-                   match_type=match_type,
+                   annotation_hit=matched_ec,
+                   match_type=match_type, quality=quality,
                    action="promote" if auto_promote else "candidate")
         candidates.append(row)
         audit.append(row)
@@ -201,6 +244,7 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
         f"- selected for this run: {len(selected)}",
         f"- promoted now: {promoted}",
         f"- low-confidence rows without annotation: {sum(1 for a in audit if a['action'] == 'no_annotation_hit')}",
+        f"- gene/EC matched but alignment quality failed: {sum(1 for a in audit if a['action'] == 'low_quality')}",
         f"- gene matched but row EC incompatible: {sum(1 for a in audit if a['action'] == 'gene_ec_mismatch')}",
         f"- annotation hits without a table row (EC only): {len(without_row)}",
         f"- annotation records without EC (KO-only, cannot map to a reaction): {without_ec}",
@@ -234,6 +278,7 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
             "candidates": len(candidates), "candidate_reactions": len(best_by_rxn),
             "selected": len(selected), "promoted": promoted,
             "no_annotation_hit": sum(1 for a in audit if a["action"] == "no_annotation_hit"),
+            "low_quality": sum(1 for a in audit if a["action"] == "low_quality"),
             "gene_ec_mismatch": sum(1 for a in audit if a["action"] == "gene_ec_mismatch"),
             "annotations_without_row": len(without_row),
             "annotations_without_ec": without_ec,

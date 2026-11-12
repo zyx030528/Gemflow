@@ -58,7 +58,9 @@ RULES = {
 }
 
 ANNOTATION_COLUMNS = [
-    "gene", "ko", "ec", "cog", "pfam", "interpro", "function", "source", "confidence", "note",
+    "gene", "ko", "ec", "cog", "pfam", "interpro", "function", "source",
+    "confidence", "note", "score", "pident", "qcov", "scov",
+    "max_annot_lvl", "seed_ortholog", "og", "kegg_reaction", "kegg_pathway",
 ]
 
 
@@ -97,39 +99,99 @@ def save_annotations(run_id: str, records: list[dict], source: str = "manual") -
     """Persist normalized annotation records, merging by (gene, source, ko, ec)."""
     path = _annotation_path(run_id)
     rows = _read_tsv(path)
-    seen = {(r.get("gene"), r.get("source"), r.get("ko"), r.get("ec")) for r in rows}
+    index = {
+        (r.get("gene"), r.get("source"), r.get("ko"), r.get("ec")): r
+        for r in rows
+    }
     added = 0
     for rec in records or []:
         row = {k: rec.get(k, "") for k in ANNOTATION_COLUMNS}
         row["source"] = row.get("source") or source
         key = (row.get("gene"), row.get("source"), row.get("ko"), row.get("ec"))
-        if key in seen:
+        if key in index:
+            # Re-importing the same annotation updates quality columns instead
+            # of silently keeping the old (possibly empty) values.
+            old = index[key]
+            for k in ANNOTATION_COLUMNS:
+                if row.get(k) not in ("", None):
+                    old[k] = row[k]
             continue
         rows.append(row)
-        seen.add(key)
+        index[key] = row
         added += 1
     _write_tsv(path, rows, ANNOTATION_COLUMNS)
     return {"run_id": run_id, "annotations": str(path), "added": added, "total": len(rows)}
 
 
-def import_eggnog_tsv(run_id: str, tsv_path: str, source: str = "eggnog") -> dict:
-    """Import eggNOG-mapper `.emapper.annotations` TSV."""
+def _read_eggnog_hits(path: str) -> dict:
+    """Best DIAMOND hit per query from `.emapper.hits` (qseqid is the query)."""
+    best = {}
+    if not path or not Path(path).exists():
+        return best
+    with open(path, encoding="utf-8", errors="replace") as f:
+        reader = csv.DictReader(f, delimiter="\t")
+        for rec in reader:
+            q = (rec.get("qseqid") or "").strip()
+            if not q:
+                continue
+            try:
+                bits = float(rec.get("bitscore") or 0)
+            except ValueError:
+                bits = 0.0
+            if q not in best or bits > best[q]["_bits"]:
+                rec["_bits"] = bits
+                best[q] = rec
+    return best
+
+
+def import_eggnog_tsv(run_id: str, tsv_path: str, source: str = "eggnog",
+                      hits_path: str = "") -> dict:
+    """Import eggNOG-mapper `.emapper.annotations` (+ optional `.emapper.hits`).
+
+    The annotations header starts with `#query`; it must NOT be skipped like a
+    comment. Quality columns from the hits file are preserved so pre-draft can
+    filter on pident/qcov/evalue instead of EC alone.
+    """
+    if not hits_path:
+        guess = str(tsv_path).replace(".emapper.annotations", ".emapper.hits")
+        if Path(guess).exists():
+            hits_path = guess
+    hits = _read_eggnog_hits(hits_path)
     rows = []
     with open(tsv_path, encoding="utf-8", errors="replace") as f:
-        reader = csv.DictReader((line for line in f if not line.startswith("#")), delimiter="\t")
+        lines = [ln for ln in f
+                 if not ln.startswith("#") or ln.startswith("#query")]
+        reader = csv.DictReader(lines, delimiter="\t")
         for rec in reader:
-            gene = rec.get("query") or rec.get("protein") or ""
-            kos = rec.get("KEGG_ko") or ""
-            for ko in str(kos).split(","):
-                ko = ko.strip().replace("ko:", "")
-                if ko:
-                    rows.append({
-                        "gene": gene, "ko": ko, "ec": rec.get("EC", ""),
-                        "cog": rec.get("COG_category", ""), "pfam": "",
-                        "interpro": "", "function": rec.get("Description", ""),
-                        "source": source, "confidence": rec.get("evalue", ""),
-                        "note": rec.get("Preferred_name", ""),
-                    })
+            gene = (rec.get("#query") or rec.get("query") or "").strip()
+            if not gene:
+                continue
+            h = hits.get(gene, {})
+            ecs = [x.strip() for x in str(rec.get("EC") or "").replace(";", ",").split(",")
+                   if x.strip() and x.strip() != "-"]
+            kos = [x.strip().replace("ko:", "") for x in str(rec.get("KEGG_ko") or "").split(",")
+                   if x.strip()]
+            rows.append({
+                "gene": gene,
+                "ko": ",".join(kos),
+                "ec": ",".join(ecs),
+                "cog": rec.get("COG_category", ""),
+                "pfam": rec.get("PFAMs", ""),
+                "interpro": "",
+                "function": rec.get("Description", ""),
+                "source": source,
+                "confidence": rec.get("evalue") or h.get("evalue", ""),
+                "note": rec.get("Preferred_name", ""),
+                "score": h.get("bitscore") or rec.get("score", ""),
+                "pident": h.get("pident", ""),
+                "qcov": h.get("qcovhsp", ""),
+                "scov": h.get("scovhsp", ""),
+                "max_annot_lvl": rec.get("max_annot_lvl", ""),
+                "seed_ortholog": rec.get("seed_ortholog", ""),
+                "og": rec.get("eggNOG_OGs", ""),
+                "kegg_reaction": rec.get("KEGG_Reaction", ""),
+                "kegg_pathway": rec.get("KEGG_Pathway", ""),
+            })
     return save_annotations(run_id, rows, source)
 
 

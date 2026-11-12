@@ -75,19 +75,26 @@ def build_parser():
                    help="promote matching bad/no_blast rows now")
     s.add_argument("--threshold", type=float, default=200)
     s.add_argument("--only-rxn", default="", help="comma-separated rxn IDs")
+    s.add_argument("--max-evalue", type=float, default=1e-10)
+    s.add_argument("--min-pident", type=float, default=30)
+    s.add_argument("--min-qcov", type=float, default=75)
+    s.add_argument("--min-scov", type=float, default=70)
 
     def _pre_draft(a):
         import gemflow_pre_draft as pd
         only = {x.strip() for x in a.only_rxn.split(",") if x.strip()} or None
         return _json(pd.run(w._run_dir(a.run_id), 1 if a.apply else 0,
-                            a.threshold, only))
+                            a.threshold, only, a.max_evalue,
+                            a.min_pident, a.min_qcov, a.min_scov))
 
     s.set_defaults(func=_pre_draft)
 
     s = sub.add_parser("import-eggnog", help="import eggNOG-mapper TSV")
     s.add_argument("run_id")
     s.add_argument("tsv")
-    s.set_defaults(func=lambda a: _json(gc.import_eggnog_tsv(a.run_id, a.tsv)))
+    s.add_argument("--hits", default="", help="optional .emapper.hits (auto-detected)")
+    s.set_defaults(func=lambda a: _json(gc.import_eggnog_tsv(
+        a.run_id, a.tsv, hits_path=a.hits)))
 
     s = sub.add_parser("import-interpro", help="import InterProScan TSV")
     s.add_argument("run_id")
