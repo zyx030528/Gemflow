@@ -124,12 +124,27 @@ def save_annotations(run_id: str, records: list[dict], source: str = "manual") -
 
 
 def _read_eggnog_hits(path: str) -> dict:
-    """Best DIAMOND hit per query from `.emapper.hits` (qseqid is the query)."""
+    """Best DIAMOND hit per query from `.emapper.hits` (qseqid is the query).
+
+    eggNOG-mapper writes this file WITHOUT a header, so DictReader would treat
+    the first data row as the header and QSEQID/PIDENT would be lost.
+    """
     best = {}
     if not path or not Path(path).exists():
         return best
+    columns = ["qseqid", "sseqid", "pident", "length", "mismatch", "gapopen",
+               "qstart", "qend", "sstart", "send", "evalue", "bitscore",
+               "qcovhsp", "scovhsp"]
     with open(path, encoding="utf-8", errors="replace") as f:
-        reader = csv.DictReader(f, delimiter="\t")
+        lines = [ln for ln in f if ln.strip()]
+        if not lines:
+            return best
+        has_header = lines[0].split("\t", 1)[0].strip() == "qseqid"
+        reader = csv.DictReader(
+            lines if has_header else iter(lines),
+            fieldnames=None if has_header else columns,
+            delimiter="\t",
+        )
         for rec in reader:
             q = (rec.get("qseqid") or "").strip()
             if not q:
