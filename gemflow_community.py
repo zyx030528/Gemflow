@@ -7,6 +7,7 @@ adds run/model loading, shared-medium handling, simulation, and a JSON report.
 """
 from __future__ import annotations
 
+import csv
 import json
 import time
 from pathlib import Path
@@ -84,6 +85,112 @@ def _medium_from_models(models: list) -> dict:
     return medium or _default_medium()
 
 
+# Common ModelSEED salts/vitamins. This is data, not species logic; override
+# with medium.inorganic / medium.organic in a consortium config.
+DEFAULT_INORGANIC = {
+    "cpd00001", "cpd00971", "cpd00205", "cpd00099", "cpd00009", "cpd00254",
+    "cpd00063", "cpd00030", "cpd10515", "cpd10516", "cpd00034", "cpd00058",
+    "cpd00149", "cpd00244", "cpd11574", "cpd15574", "cpd03387", "cpd00048",
+    "cpd00239", "cpd00013", "cpd00011", "cpd03424", "cpd00104", "cpd00087",
+    "cpd00305", "cpd00133", "cpd00220", "cpd00644", "cpd00215",
+}
+
+
+def _medium_from_csv(path: Path, organic_scale: float = 1.0,
+                     inorganic: set[str] | None = None,
+                     organic: set[str] | None = None) -> dict:
+    inorganic = inorganic or set()
+    organic = organic or set()
+    medium = {}
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            cpd = (row.get("compounds") or row.get("cpd") or "").strip()
+            if not cpd:
+                continue
+            try:
+                flux = abs(float(row.get("maxFlux") or row.get("flux") or 0))
+            except ValueError:
+                continue
+            if flux <= 0:
+                continue
+            is_inorg = cpd in inorganic or (cpd in DEFAULT_INORGANIC and cpd not in organic)
+            if not is_inorg:
+                flux *= float(organic_scale)
+            medium[cpd] = (-flux, 0.0)
+    if not medium:
+        raise ValueError(f"no usable compounds in medium csv: {path}")
+    return medium
+
+
+def _resolve_medium(cfg: dict | None, models: list) -> dict | None:
+    """Resolve config.medium against the loaded member models."""
+    if not cfg:
+        return None
+    mode = (cfg.get("mode") or "auto").lower()
+    if mode == "auto":
+        return None
+    if mode == "explicit":
+        raw = cfg.get("explicit") or {}
+        out = {}
+        for cpd, bounds in raw.items():
+            if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+                raise ValueError(f"medium.explicit[{cpd}] must be [lb, ub]")
+            out[str(cpd)] = (float(bounds[0]), float(bounds[1]))
+        return out
+    if mode == "union":
+        return _medium_from_models(models)
+    if mode == "intersection":
+        sets = []
+        for model in models:
+            cpds = set()
+            for rxn in model.reactions:
+                if len(rxn.metabolites) == 1 and rxn.lower_bound < 0:
+                    cpds.add(next(iter(rxn.metabolites)).id.split("_")[0])
+            sets.append(cpds)
+        common = set.intersection(*sets) if sets else set()
+        if not common:
+            return _default_medium()
+        out = {}
+        for model in models:
+            for rxn in model.reactions:
+                if len(rxn.metabolites) != 1 or rxn.lower_bound >= 0:
+                    continue
+                cpd = next(iter(rxn.metabolites)).id.split("_")[0]
+                if cpd not in common:
+                    continue
+                lb = float(rxn.lower_bound)
+                if cpd not in out or lb > out[cpd][0]:
+                    out[cpd] = (lb, 0.0)
+        return out
+    if mode == "csv":
+        csv_path = cfg.get("csv")
+        if not csv_path:
+            raise ValueError("medium.mode=csv requires medium.csv")
+        p = Path(csv_path).expanduser()
+        if not p.is_absolute():
+            base = cfg.get("_base")
+            p = (Path(base) / p).resolve() if base else p.resolve()
+        return _medium_from_csv(
+            p, float(cfg.get("organic_scale", 1.0)),
+            set(cfg.get("inorganic") or []), set(cfg.get("organic") or []))
+    raise NotImplementedError(f"medium.mode={mode!r} not implemented")
+
+
+def _load_model_paths(model_paths: list[str], tags: list[str] | None):
+    if len(model_paths) < 2:
+        raise ValueError("community needs at least two model paths")
+    tags = tags or [f"sp{i}" for i in range(len(model_paths))]
+    models, members = [], []
+    for path, tag in zip(model_paths, tags):
+        p = Path(path).expanduser()
+        if not p.exists():
+            raise ValueError(f"model not found: {p}")
+        models.append(cobra.io.read_sbml_model(str(p)))
+        members.append({"run_id": "", "tag": tag, "model": str(p)})
+    return models, members, tags
+
+
 def _build_loaded(models: list, members: list[dict], tags: list[str],
                   medium: dict | None, objective: str, community_id: str) -> dict:
     if len(models) < 2:
@@ -138,16 +245,7 @@ def build_from_models(model_paths: list[str], tags: list[str] | None = None,
                       medium: dict | None = None, objective: str = "sum",
                       community_id: str = "") -> dict:
     """Build a community from bare SBML models (no gemflow run required)."""
-    if len(model_paths) < 2:
-        raise ValueError("community needs at least two model paths")
-    tags = tags or [f"sp{i}" for i in range(len(model_paths))]
-    models, members = [], []
-    for path, tag in zip(model_paths, tags):
-        p = Path(path).expanduser()
-        if not p.exists():
-            raise ValueError(f"model not found: {p}")
-        models.append(cobra.io.read_sbml_model(str(p)))
-        members.append({"run_id": "", "tag": tag, "model": str(p)})
+    models, members, tags = _load_model_paths(model_paths, tags)
     return _build_loaded(models, members, tags, medium, objective, community_id)
 
 
@@ -262,19 +360,18 @@ def load_community_config(path: str) -> dict:
     if medium_cfg:
         if not isinstance(medium_cfg, dict):
             raise ValueError("config.medium must be a mapping")
+        medium_cfg = dict(medium_cfg)
+        medium_cfg["_base"] = str(p.parent)
         mode = (medium_cfg.get("mode") or "auto").lower()
-        if mode == "auto":
-            medium = None
-        elif mode == "explicit":
+        if mode == "explicit":
             raw = medium_cfg.get("explicit") or {}
             medium = {}
             for cpd, bounds in raw.items():
                 if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
                     raise ValueError(f"medium.explicit[{cpd}] must be [lb, ub]")
                 medium[str(cpd)] = (float(bounds[0]), float(bounds[1]))
-        else:
-            raise NotImplementedError(
-                f"medium.mode={mode!r} not implemented yet; use auto or explicit")
+        elif mode not in ("auto", "union", "intersection", "csv"):
+            raise NotImplementedError(f"medium.mode={mode!r} not implemented")
     objective = cfg.get("objective") or "sum"
     if isinstance(objective, dict):
         objective = objective.get("mode") or "sum"
@@ -286,6 +383,7 @@ def load_community_config(path: str) -> dict:
         "tags": [m["tag"] for m in out_members],
         "model_paths": [m["model"] for m in out_members],
         "medium": medium,
+        "medium_cfg": medium_cfg,
         "objective": objective,
         "policies": cfg.get("policies") or {},
         "raw": cfg,
@@ -294,16 +392,20 @@ def load_community_config(path: str) -> dict:
 
 def build_config(path: str) -> dict:
     cfg = load_community_config(path)
-    return build_from_models(cfg["model_paths"], cfg["tags"], cfg["medium"],
-                             objective=cfg["objective"],
-                             community_id=cfg["community_id"])
+    models, members, tags = _load_model_paths(cfg["model_paths"], cfg["tags"])
+    medium = cfg["medium"] if cfg["medium"] is not None else _resolve_medium(
+        cfg.get("medium_cfg"), models)
+    return _build_loaded(models, members, tags, medium,
+                         cfg["objective"], cfg["community_id"])
 
 
 def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
     cfg = load_community_config(path)
-    built = build_from_models(cfg["model_paths"], cfg["tags"], cfg["medium"],
-                              objective=cfg["objective"],
-                              community_id=cfg["community_id"])
+    models, members, tags = _load_model_paths(cfg["model_paths"], cfg["tags"])
+    medium = cfg["medium"] if cfg["medium"] is not None else _resolve_medium(
+        cfg.get("medium_cfg"), models)
+    built = _build_loaded(models, members, tags, medium,
+                          cfg["objective"], cfg["community_id"])
     result = _simulate_built(built, fixed_value)
     result["config"] = cfg["path"]
     result["policies"] = cfg["policies"]
