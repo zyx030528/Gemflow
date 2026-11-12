@@ -193,15 +193,18 @@ def _load_model_paths(model_paths: list[str], tags: list[str] | None):
 
 def _apply_policies(community, tags: list[str], bio_ids: list[str],
                     policies: dict | None) -> dict:
-    """Apply consortium-level uptake/external policies.
+    """Apply consortium-level uptake/external/coupling policies.
 
     Supported (generic, tag-based):
       seal_uptake: {tag: [organic, cpd00047, ...]}
       seal_external: [cpd11640, cpd00047]
+      couplings: {tag: {biomass, product, yield, substrates}}
     """
     policies = policies or {}
-    report = {"sealed_uptake": 0, "sealed_external": 0, "crossfeed": policies.get("crossfeed", True)}
+    report = {"sealed_uptake": 0, "sealed_external": 0, "coupled": [],
+              "crossfeed": policies.get("crossfeed", True)}
     allowed = set(tags)
+    bio_by_tag = dict(zip(tags, bio_ids))
     protected = {"cpd11640", "cpd01024", "cpd00067"}  # H2/CH4/H+ are cross-feed carriers
 
     for tag, targets in (policies.get("seal_uptake") or {}).items():
@@ -239,6 +242,34 @@ def _apply_policies(community, tags: list[str], bio_ids: list[str],
         if rxn is not None:
             rxn.bounds = (0.0, 0.0)
             report["sealed_external"] += 1
+
+    def _find_met(tag: str, cpd: str):
+        for mid in (f"{tag}_{cpd}_c0", f"{tag}_{cpd}_c", f"{tag}_{cpd}"):
+            if mid in community.metabolites:
+                return community.metabolites.get_by_id(mid)
+        for met in community.metabolites:
+            if met.id.startswith(f"{tag}_{cpd}"):
+                return met
+        return None
+
+    for tag, spec in (policies.get("couplings") or {}).items():
+        if tag not in allowed:
+            raise ValueError(f"coupling tag not in members: {tag}")
+        if tag not in bio_by_tag:
+            raise ValueError(f"no biomass reaction for coupling tag: {tag}")
+        bio = community.reactions.get_by_id(bio_by_tag[tag])
+        product = _find_met(tag, str(spec.get("product") or ""))
+        if product is None:
+            raise ValueError(f"coupling product not found for {tag}: {spec.get('product')}")
+        yield_ = float(spec.get("yield", 1.0))
+        additions = {product: yield_}
+        for cpd, coeff in (spec.get("substrates") or {}).items():
+            met = _find_met(tag, str(cpd))
+            if met is None:
+                raise ValueError(f"coupling substrate not found for {tag}: {cpd}")
+            additions[met] = float(coeff) * yield_
+        bio.add_metabolites(additions)
+        report["coupled"].append(tag)
     return report
 
 
