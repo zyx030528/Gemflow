@@ -131,7 +131,7 @@ def discover_nutrients(model):
 
 
 def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None,
-                       preserve_medium=True):
+                       preserve_medium=True, nutrient_uptake=1.0):
     """营养缺陷能力探针（canonical drop-one，与论文 S-Table 一致）。
 
     在「无机物 + 20 种游离 AA + 文献常用维生素/核碱基/核苷全开」的定义培养基上，
@@ -144,6 +144,8 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None,
 
     preserve_medium=True 时保留 curated 模型里已经打开的 O2/heme 等 exchange；
     否则 O2 被 base_medium 关掉，好氧菌会出现 mu_base=0、全部假 auxotroph。
+    nutrient_uptake 是每种营养物的固定摄取上限；不要用 -1000，否则所有 AA
+    同时作为碳源，mu_base 会虚高到 100+，drop-one 失去意义。
     """
     if amino_acids is None:
         amino_acids = [{"cpd": c, "name": AA_NAME[c], "category": "amino_acid"}
@@ -153,10 +155,15 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None,
     nutrients = list(amino_acids) + list(extra_nutrients)
 
     def _bio(m):
+        # Use the model's ORIGINAL objective reaction. Many gapseq models use
+        # EX_cpd11416_c0 (biomass exchange), not bio1; forcing bio1 can give a
+        # 100x different "growth" value.
+        pos = [r for r in model.reactions if r.objective_coefficient > 0]
+        if pos:
+            return m.reactions.get_by_id(pos[0].id)
         if "bio1" in m.reactions:
             return m.reactions.get_by_id("bio1")
-        pos = [r for r in m.reactions if r.objective_coefficient > 0]
-        return pos[0] if pos else m.reactions.get_by_id("bio1")
+        return m.reactions.get_by_id("bio1")
 
     def complete_medium():
         m = model.copy()
@@ -173,10 +180,10 @@ def auxotrophy_dropone(model, amino_acids=None, extra_nutrients=None,
                 rr = find_ex(m, cpd)
                 if rr is not None:
                     rr.lower_bound = min(rr.lower_bound, rxn.lower_bound)
-        for n in nutrients:          # 全部营养物开放为摄取
+        for n in nutrients:          # 全部营养物开放为固定摄取
             r = find_ex(m, n["cpd"])
             if r:
-                r.lower_bound = -1000.0
+                r.lower_bound = -abs(float(nutrient_uptake))
         return m
 
     m_base = complete_medium()
