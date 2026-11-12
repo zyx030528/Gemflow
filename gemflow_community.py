@@ -64,13 +64,32 @@ def _default_medium() -> dict:
             "cpd00028": (-1.0, 0.0)}
 
 
+def _medium_from_models(models: list) -> dict:
+    """Union of each member's open exchange nutrients.
+
+    Avoids hard-coding glucose/O2/heme for organisms (e.g. SC1:MC3) whose real
+    medium is peptides/amino acids/inorganics.
+    """
+    medium = {}
+    for model in models:
+        for rxn in model.reactions:
+            if len(rxn.metabolites) != 1 or rxn.lower_bound >= 0:
+                continue
+            met = next(iter(rxn.metabolites))
+            cpd = met.id.split("_")[0]
+            lb = float(rxn.lower_bound)
+            if cpd not in medium or lb < medium[cpd][0]:
+                medium[cpd] = (lb, 0.0)
+    return medium or _default_medium()
+
+
 def _build_loaded(models: list, members: list[dict], tags: list[str],
                   medium: dict | None, objective: str, community_id: str) -> dict:
     if len(models) < 2:
         raise ValueError("community needs at least two members")
     if len(tags) != len(models):
         raise ValueError("tags length must match members")
-    medium = medium or _default_medium()
+    medium = medium or _medium_from_models(models)
     bio_orig = [_biomass_reaction(m) for m in models]
 
     community, info = build_community(models, tags=tags, medium=None,
