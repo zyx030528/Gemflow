@@ -42,6 +42,12 @@ def _match_ec(table_ec: str, ann_ec: str) -> bool:
     return table_ec.startswith(ann_ec) or ann_ec.startswith(table_ec)
 
 
+def _query_id(row: dict) -> str:
+    """gapseq's qseqid is the BLAST subject; the genome protein is stitle[0]."""
+    stitle = (row.get("stitle") or "").strip()
+    return stitle.split(maxsplit=1)[0] if stitle else ""
+
+
 def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
         only_rxns: set[str] | None = None) -> dict:
     d = Path(run_dir)
@@ -58,10 +64,10 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
                 "no_annotation_hit": 0, "annotations_without_row": 0,
                 "promoted": 0, "error": "empty table"}
 
-    header = ["pathway", "rxn", "name", "ec", "qseqid", "status", "bitscore",
-              "annotation_source", "annotation_hit", "action"]
+    header = ["pathway", "rxn", "name", "ec", "qseqid", "query_id", "status",
+              "bitscore", "annotation_source", "annotation_hit", "action", "row_index"]
     candidates, audit = [], []
-    for r in rows:
+    for row_index, r in enumerate(rows):
         status = (r.get("status") or "").strip()
         if status not in ("bad_blast", "no_blast"):
             continue
@@ -71,20 +77,25 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
             bits = 0.0
         if bits >= threshold:
             continue
+        query_id = _query_id(r)
+        # Gene-level exact match is stronger than EC-only matching.
         hit = None
         for x in anns:
-            if _match_ec(r.get("ec", ""), x.get("ec", "")):
-                hit = x
-                break
             gene = (x.get("gene") or "").strip()
-            if gene and gene == (r.get("qseqid") or "").strip():
+            if gene and gene == query_id:
                 hit = x
                 break
+        if hit is None:
+            for x in anns:
+                if _match_ec(r.get("ec", ""), x.get("ec", "")):
+                    hit = x
+                    break
         base = {
             "pathway": r.get("pathway", ""), "rxn": r.get("rxn", ""),
             "name": r.get("name", ""), "ec": r.get("ec", ""),
-            "qseqid": r.get("qseqid", ""), "status": status,
-            "bitscore": r.get("bitscore", ""),
+            "qseqid": r.get("qseqid", ""), "query_id": query_id,
+            "status": status, "bitscore": r.get("bitscore", ""),
+            "row_index": row_index,
         }
         if not hit:
             audit.append(dict(base, annotation_source="", annotation_hit="",
@@ -96,13 +107,17 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
         candidates.append(row)
         audit.append(row)
 
-    # Annotation hits whose EC/gene has no row at all: needs R7 template.
+    # Annotation hits whose EC has no row at all: needs R7 template.
     table_ecs = [r.get("ec", "") for r in rows]
-    table_genes = {r.get("qseqid", "") for r in rows}
+    table_genes = {_query_id(r) for r in rows}
     without_row = []
+    without_ec = 0
     for x in anns:
         ec = (x.get("ec") or "").strip()
         gene = (x.get("gene") or "").strip()
+        if not ec or ec == "-":
+            without_ec += 1
+            continue
         found = any(_match_ec(t, ec) for t in table_ecs) if ec else (gene in table_genes)
         if not found:
             without_row.append({
@@ -131,13 +146,26 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
                 w.writerow(c)
 
     selected = [c for c in candidates if not only_rxns or c["rxn"] in only_rxns]
+    # Promote only the best table row per reaction; otherwise duplicate homolog
+    # rows inflate the table by thousands.
+    best_by_rxn = {}
+    for c in selected:
+        try:
+            bits = float(c.get("bitscore") or 0)
+        except ValueError:
+            bits = 0.0
+        old = best_by_rxn.get(c["rxn"])
+        if old is None or bits > old[0]:
+            best_by_rxn[c["rxn"]] = (bits, c)
+    selected = [c for _, c in best_by_rxn.values()]
+
     promoted = 0
     if auto_promote and selected:
         backup = table.with_name(table.name + f".bak_predraft_{time.strftime('%Y%m%d_%H%M%S')}")
         shutil.copy2(table, backup)
-        rxns = {c["rxn"] for c in selected}
-        for r in rows:
-            if r.get("rxn") not in rxns:
+        keys = {int(c["row_index"]) for c in selected}
+        for idx, r in enumerate(rows):
+            if idx not in keys:
                 continue
             r["status"] = "good_blast"
             try:
@@ -153,19 +181,21 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
         f"# Pre-draft report: {table.name}",
         "",
         f"- annotations records: {len(anns)}",
-        f"- candidate promotions: {len(candidates)}",
+        f"- candidate rows: {len(candidates)}",
+        f"- candidate reactions: {len(best_by_rxn)}",
         f"- selected for this run: {len(selected)}",
         f"- promoted now: {promoted}",
         f"- low-confidence rows without annotation: {sum(1 for a in audit if a['action'] == 'no_annotation_hit')}",
-        f"- annotation hits without a table row: {len(without_row)}",
+        f"- annotation hits without a table row (EC only): {len(without_row)}",
+        f"- annotation records without EC (KO-only, cannot map to a reaction): {without_ec}",
         "",
         "## Promote candidates (status + bitscore)",
         "",
-        "| rxn | EC | name | old status | old bitscore | source |",
-        "|---|---|---|---|---|---|",
+        "| rxn | query_id | EC | name | old status | old bitscore | source |",
+        "|---|---|---|---|---|---|---|",
     ]
     for c in candidates[:20]:
-        report.append(f"| {c['rxn']} | {c['ec']} | {c['name']} | {c['status']} | {c['bitscore']} | {c['annotation_source']} |")
+        report.append(f"| {c['rxn']} | {c['query_id']} | {c['ec']} | {c['name']} | {c['status']} | {c['bitscore']} | {c['annotation_source']} |")
     if without_row:
         report += ["", "## Annotation hits without a table row (needs R7 template)", "",
                    "| gene | EC | KO | source | function |", "|---|---|---|---|---|"]
@@ -180,14 +210,16 @@ def run(run_dir: str | Path, auto_promote: int = 0, threshold: float = 200.0,
 
     with (d / "pre_draft.log").open("a", encoding="utf-8") as f:
         f.write(f"[{time.strftime('%F %T')}] table={table.name} annotations={len(anns)} "
-                f"candidates={len(candidates)} promoted={promoted} "
-                f"without_row={len(without_row)} auto_promote={auto_promote}\n")
+                f"candidates={len(candidates)} reactions={len(best_by_rxn)} "
+                f"promoted={promoted} without_row={len(without_row)} "
+                f"without_ec={without_ec} auto_promote={auto_promote}\n")
 
     return {"table": str(table), "annotations": len(anns),
-            "candidates": len(candidates), "selected": len(selected),
-            "promoted": promoted,
+            "candidates": len(candidates), "candidate_reactions": len(best_by_rxn),
+            "selected": len(selected), "promoted": promoted,
             "no_annotation_hit": sum(1 for a in audit if a["action"] == "no_annotation_hit"),
             "annotations_without_row": len(without_row),
+            "annotations_without_ec": without_ec,
             "report": str(d / "pre_draft_report.md")}
 
 
