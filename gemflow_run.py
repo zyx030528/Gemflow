@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import shutil
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 
 import gemflow_workflow as w
@@ -217,6 +219,47 @@ def watch_run(run_id: str, yes: bool = False, input_fn=input,
             return status
         stages = status.get("stages") or {}
         output_fn("stages: " + ", ".join(f"{k}={v}" for k, v in stages.items()))
+        time.sleep(poll_interval)
+
+
+def watch_status(run_id: str, output_fn=print, poll_interval: float = 30.0,
+                 webhook: str = "") -> dict:
+    """Poll a detached run and print only when its state changes."""
+    last = None
+    while True:
+        status = w.status_run(run_id)
+        stages = status.get("stages") or {}
+        key = (status.get("step"), tuple(sorted(stages.items())),
+               status.get("model"))
+        if key != last:
+            last = key
+            output_fn(time.strftime("%H:%M:%S") + "  " +
+                      ", ".join(f"{k}={v}" for k, v in stages.items()))
+            if status.get("step") == "awaiting_input":
+                q = status.get("question") or {}
+                output_fn(f"awaiting input: {q.get('stage')} — run: gemflow resume {run_id}")
+            if status.get("model"):
+                output_fn(f"model: {status['model']}")
+            if status.get("failed_stages"):
+                output_fn(f"failed: {status['failed_stages']}")
+        if status.get("step") == "awaiting_input" or status.get("model") \
+                or status.get("step") in ("done", "analyzed") \
+                or status.get("failed_stages") or not status.get("running"):
+            out = w._run_dir(run_id) / "notification.json"
+            out.write_text(json.dumps(status, ensure_ascii=False, indent=2,
+                                      default=str), encoding="utf-8")
+            if webhook:
+                try:
+                    req = urllib.request.Request(
+                        webhook,
+                        data=json.dumps({"run_id": run_id, "step": status.get("step"),
+                                         "stages": stages, "model": status.get("model")},
+                                        ensure_ascii=False).encode("utf-8"),
+                        headers={"Content-Type": "application/json"})
+                    urllib.request.urlopen(req, timeout=10).read()
+                except Exception as exc:
+                    output_fn(f"webhook failed: {exc}")
+            return status
         time.sleep(poll_interval)
 
 

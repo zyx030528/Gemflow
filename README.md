@@ -158,6 +158,17 @@ gemflow resume RUN_ID
 `key=value` overrides, and continues automatically. `gemflow rebuild RUN_ID
 --resume` does reset + start + this watch loop in one command.
 
+For a detached, non-interactive run, use:
+
+```bash
+gemflow watch RUN_ID --poll 60
+```
+
+It prints only state changes and exits when the run is finished, failed, or
+waiting for input. Set `GEMFLOW_NOTIFY_WEBHOOK` (or `--webhook`) to receive a
+JSON POST on those events; the final state is also written to
+`RUN_DIR/notification.json`.
+
 ### Manual stage control
 
 This is the mode an agent should use when the user wants to approve parameters:

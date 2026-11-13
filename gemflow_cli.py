@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 import gemflow_workflow as w
@@ -292,6 +293,19 @@ Examples:
             stop_before=a.stop_before))
 
     s.set_defaults(func=_resume)
+
+    s = sub.add_parser("watch", help="poll a detached run and print state changes")
+    s.add_argument("run_id")
+    s.add_argument("--poll", type=float, default=30.0)
+    s.add_argument("--webhook", default=os.environ.get("GEMFLOW_NOTIFY_WEBHOOK", ""),
+                   help="optional JSON webhook on finish/failure/awaiting")
+
+    def _watch(a):
+        import gemflow_run
+        return _json(gemflow_run.watch_status(
+            a.run_id, poll_interval=a.poll, webhook=a.webhook))
+
+    s.set_defaults(func=_watch)
 
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")

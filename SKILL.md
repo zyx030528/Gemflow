@@ -72,6 +72,10 @@ gemflow resume RUN_ID
 It shows each pending question with defaults and accepts `key=value` overrides.
 `gemflow rebuild RUN_ID --resume` does reset + start + the same watch loop.
 
+For a detached run, `gemflow watch RUN_ID --poll 60` prints changes and exits
+on finish/failure/awaiting-input; `GEMFLOW_NOTIFY_WEBHOOK` posts a JSON event
+and `RUN_DIR/notification.json` stores the final state.
+
 ### Non-interactive
 
 ```bash
