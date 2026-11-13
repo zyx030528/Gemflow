@@ -273,6 +273,32 @@ def _apply_policies(community, tags: list[str], bio_ids: list[str],
     return report
 
 
+def _open_lumen_product_exchanges(community) -> int:
+    """Give the shared lumen an outlet for every secreted metabolite.
+
+    Without this, CH4/CO2/acetate produced by a member accumulate in the lumen
+    and mass balance makes growth infeasible. Uptake bounds are untouched;
+    only the secretion direction is opened.
+    """
+    added = 0
+    for met in community.metabolites:
+        if met.compartment != LUMEN:
+            continue
+        cpd = met.id.split("_")[0]
+        if cpd == "cpd11416":  # biomass marker; keep species biomass exchanges
+            continue
+        rid = f"EX_comm_{cpd}"
+        if rid in community.reactions:
+            community.reactions.get_by_id(rid).upper_bound = 1000.0
+        else:
+            r = cobra.Reaction(rid)
+            r.add_metabolites({met: -1.0})
+            r.bounds = (0.0, 1000.0)
+            community.add_reactions([r])
+        added += 1
+    return added
+
+
 def _build_loaded(models: list, members: list[dict], tags: list[str],
                   medium: dict | None, objective: str, community_id: str,
                   policies: dict | None = None) -> dict:
@@ -288,11 +314,8 @@ def _build_loaded(models: list, members: list[dict], tags: list[str],
     bio_ids = [f"{tag}_{bid}" for tag, bid in zip(tags, bio_orig)]
     _close_species_exchanges(community, keep=set(bio_ids))
     add_lumen_medium(community, medium)
-    # Environment exchanges must allow secretion as well as uptake; otherwise
-    # CO2/acetate etc. cannot leave the shared lumen and FBA becomes infeasible.
-    for rxn in community.reactions:
-        if rxn.id.startswith("EX_comm_"):
-            rxn.upper_bound = 1000.0
+    # Allow products (CH4/CO2/acetate...) to leave the shared lumen.
+    _open_lumen_product_exchanges(community)
     set_objective(community, {bid: 1.0 for bid in bio_ids})
     info["biomass"] = bio_ids
     policy_report = _apply_policies(community, tags, bio_ids, policies)
