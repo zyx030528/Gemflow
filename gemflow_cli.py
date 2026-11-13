@@ -211,6 +211,20 @@ def build_parser():
         a.genome, a.domain_hint, a.profile, a.bitscore, a.pathways,
         a.medium, a.threads, a.auto_promote, a.auto_analyze)))
 
+    s = sub.add_parser("wizard", help="terminal wizard: defaults + Y/n + key=value overrides")
+    s.add_argument("genome")
+    s.add_argument("--run-id", default="")
+    s.add_argument("--domain-hint", default="")
+    s.add_argument("--yes", action="store_true", help="accept all defaults without asking")
+    s.add_argument("--poll", type=float, default=30.0, help="seconds between status polls")
+
+    def _wizard(a):
+        import gemflow_wizard as wz
+        return _json(wz.run_wizard(
+            a.genome, a.run_id, a.domain_hint, a.yes, poll_interval=a.poll))
+
+    s.set_defaults(func=_wizard)
+
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))
 

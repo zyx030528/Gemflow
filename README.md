@@ -128,6 +128,23 @@ alive by default; after `status` says `done`, run `gemflow analyze RUN_ID`.
 
 ## 5. Interactive mode: confirm every stage
 
+### One-command wizard
+
+```bash
+gemflow wizard GCF_000009045.1 --domain-hint Bacteria
+```
+
+It shows every default and asks `[Y/n]`. If you answer `n`, enter one line:
+
+```text
+bitscore=150 threads=8 pathways=all
+```
+
+Then it starts the interactive pipeline, pauses at each stage, and asks again.
+`gemflow wizard ... --yes` accepts all defaults without prompting.
+
+### Manual stage control
+
 This is the mode an agent should use when the user wants to approve parameters:
 
 ```bash

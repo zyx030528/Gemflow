@@ -32,6 +32,7 @@ py-modules = [
     "gemflow_correct",
     "gemflow_community",
     "gemflow_pre_draft",
+    "gemflow_wizard",
 ]
 
 [tool.setuptools.packages.find]

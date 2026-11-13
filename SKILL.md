@@ -49,15 +49,23 @@ gemflow init GCF_000009045.1 --domain-hint Bacteria
 # -> run_id + questions
 ```
 
-Then either:
+### One-command wizard (defaults + Y/n + key=value)
 
-**A. Auto (no questions)**
+```bash
+gemflow wizard GCF_000009045.1 --domain-hint Bacteria
+```
+
+Each step shows defaults and asks `[Y/n]`; if `n`, enter one line such as
+`bitscore=150 threads=8 pathways=all`. The wizard then pauses at every stage
+and asks again. `--yes` accepts all defaults.
+
+### Non-interactive
 
 ```bash
 gemflow auto GCF_000009045.1 --domain-hint Bacteria --threads 16
 ```
 
-**B. Interactive (ask at every stage)**
+### Manual interactive
 
 ```bash
 gemflow configure RUN_ID --interactive --threads 16
