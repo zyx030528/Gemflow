@@ -63,6 +63,50 @@ def _ask_fields(question: dict, output, input_fn, yes: bool) -> dict:
     return answers
 
 
+def _pre_draft_checkpoint(rid: str, output_fn, input_fn, yes: bool) -> None:
+    """Offer annotation import + pre-draft audit inside the same terminal run."""
+    if yes:
+        return
+    if not _ask_yes_no(
+            output_fn, "\n[draft checkpoint] 先做 eggNOG/InterPro 注释校正再 draft?", input_fn, False):
+        return
+
+    path = input_fn("注释文件路径（.emapper.annotations / InterPro .tsv，回车跳过导入）: ").strip()
+    if path:
+        from pathlib import Path
+        p = Path(path).expanduser()
+        if not p.exists():
+            output_fn(f"file not found: {p}")
+        elif p.name == "annotations.tsv":
+            output_fn("using existing annotations.tsv")
+        elif "emapper.annotations" in p.name:
+            hits = input_fn("可选 .emapper.hits 路径（回车自动找）: ").strip()
+            import gemflow_correct as gc
+            output_fn(str(gc.import_eggnog_tsv(rid, str(p), hits_path=hits)))
+        else:
+            import gemflow_correct as gc
+            output_fn(str(gc.import_interpro_tsv(rid, str(p))))
+
+    import gemflow_pre_draft as pd
+    rep = pd.run(w._run_dir(rid), 0)
+    output_fn(
+        f"pre-draft: candidates={rep.get('candidates')} "
+        f"reactions={rep.get('candidate_reactions')} "
+        f"low_quality={rep.get('low_quality')} "
+        f"report={rep.get('report')}")
+    if rep.get("error") or not rep.get("candidate_reactions"):
+        return
+    if not _ask_yes_no(output_fn, "应用这些候选改 status/bitscore?", input_fn, False):
+        return
+    rxns = input_fn("only-rxn（逗号分隔，回车=全部，建议先写少量）: ").strip()
+    only = {x.strip() for x in rxns.split(",") if x.strip()} or None
+    if only is None and not _ask_yes_no(
+            output_fn, "未指定 only-rxn，确认全部 apply?", input_fn, False):
+        return
+    applied = pd.run(w._run_dir(rid), 1, only_rxns=only)
+    output_fn(f"pre-draft applied: promoted={applied.get('promoted')}")
+
+
 def run_interactive(genome: str, run_id: str = "", domain_hint: str = "",
                yes: bool = False, input_fn=input, output_fn=print,
                poll_interval: float = 30.0) -> dict:
@@ -99,6 +143,8 @@ def run_interactive(genome: str, run_id: str = "", domain_hint: str = "",
         status = w.status_run(rid)
         if status.get("step") == "awaiting_input":
             question = status.get("question") or {}
+            if question.get("stage") == "draft":
+                _pre_draft_checkpoint(rid, output_fn, input_fn, yes)
             answers = _ask_fields(question, output_fn, input_fn, yes)
             result = w.continue_run(rid, answers)
             continue

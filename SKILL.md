@@ -59,6 +59,10 @@ Each step shows defaults and asks `[Y/n]`; if `n`, enter one line such as
 `bitscore=150 threads=8 pathways=all`. It then pauses at every stage and asks
 again. `--yes` accepts all defaults.
 
+At the `draft` checkpoint it also asks whether to import eggNOG/InterPro
+annotations and run `pre-draft` in the same terminal, so you do not need a
+second shell before draft.
+
 ### Non-interactive
 
 ```bash
