@@ -18,9 +18,60 @@ def _json(x):
 
 
 def build_parser():
+    epilog = """\
+Quick start
+-----------
+  gemflow wizard GCF_000009045.1 --domain-hint Bacteria
+  gemflow init GCF_000009045.1 --domain-hint Bacteria
+  gemflow configure RUN_ID --domain Bacteria --profile heterotroph_glucose
+  gemflow start RUN_ID
+  gemflow status RUN_ID
+
+Interactive stages
+------------------
+  gemflow configure RUN_ID --interactive
+  gemflow start RUN_ID
+  gemflow status RUN_ID                  # shows the next question
+  gemflow continue RUN_ID --answers '{"domain":"Bacteria","bitscore":200}'
+
+Annotation-driven correction (before draft)
+-------------------------------------------
+  gemflow import-eggnog RUN_ID eggnog.emapper.annotations --hits eggnog.emapper.hits
+  gemflow import-interpro RUN_ID interpro.tsv
+  gemflow save-annotations RUN_ID --source literature \\
+    --records '[{"gene":"...","ec":"...","source":"PMID:..."}]'
+  gemflow pre-draft RUN_ID               # report only
+  gemflow pre-draft RUN_ID --apply --only-rxn RXN1,RXN2
+  gemflow pre-draft RUN_ID --max-evalue 1e-5 --min-pident 20 --min-qcov 50
+
+Post-fill correction
+--------------------
+  gemflow diagnose RUN_ID
+  gemflow curate RUN_ID --operations '[{"op":"set_medium","cpd":"cpd00007","lb":-10,"ub":0}]' \\
+    --rationale "aerobic" --evidence "literature"
+  gemflow rebuild RUN_ID                 # table change: reset to draft + start
+  gemflow analyze RUN_ID
+  gemflow report RUN_ID
+
+Community (2+ species)
+----------------------
+  gemflow community --config consortium.yaml
+  gemflow community --model-paths A.xml B.xml --tags a b --medium '{"cpd00027":[-10,0]}'
+  gemflow community --run-ids RUN_A RUN_B --tags a b
+
+Parameters
+----------
+  gapseq build       RUN_ID/gapseq_config.yaml (bitscore, pathways, medium, threads)
+  pre-draft quality  --threshold --max-evalue --min-pident --min-qcov --min-scov
+  community          consortium.yaml (medium, objective, policies, coupling)
+
+Every model/table edit must carry evidence and is written to curation_log.md.
+"""
     p = argparse.ArgumentParser(
         prog="gemflow",
         description="Genome -> gapseq GEM -> evidence-driven curation -> community",
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
