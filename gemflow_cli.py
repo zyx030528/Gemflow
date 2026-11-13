@@ -104,6 +104,10 @@ Every model/table edit must carry evidence and is written to curation_log.md.
     s.add_argument("run_id")
     s.set_defaults(func=lambda a: _json(w.status_run(a.run_id)))
 
+    s = sub.add_parser("cancel", help="terminate a detached gapseq job")
+    s.add_argument("run_id")
+    s.set_defaults(func=lambda a: _json(w.cancel_run(a.run_id)))
+
     s = sub.add_parser("continue", help="answer the pending question and run next stage")
     s.add_argument("run_id")
     s.add_argument("--answers", default="{}", help='JSON, e.g. \'{"domain":"Bacteria","bitscore":200}\'')
