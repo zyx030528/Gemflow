@@ -609,10 +609,10 @@ def continue_run(run_id: str, answers: dict | None = None) -> dict:
                   "step": "configured", "question": None,
                   "next_step": "gemflow_start"})
     _save_state(run_id, state)
-    return start_run(run_id)
+    return start_run(run_id, skip_question=True)
 
 
-def start_run(run_id: str) -> dict:
+def start_run(run_id: str, skip_question: bool = False) -> dict:
     state = _load_state(run_id)
     cfg = state.get("config")
     if not cfg:
@@ -620,7 +620,7 @@ def start_run(run_id: str) -> dict:
     d = _run_dir(run_id)
     (d / "logs").mkdir(exist_ok=True)
 
-    if cfg.get("interactive"):
+    if cfg.get("interactive") and not skip_question:
         pause = _read_pause(d)
         if pause:
             nxt = _next_stage(pause)
