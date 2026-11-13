@@ -166,26 +166,76 @@ into the run directory, review `pre_draft_report.md`, then apply or continue
 with `--auto-promote`. A reaction absent from the table cannot be invented from
 an EC number; use `add-reaction` with an explicit template.
 
-## 6. Community (2+ species)
+## 5b. Post-fill correction
+
+After `fill`:
 
 ```bash
-gemflow community \
-  --run-ids RUN_A RUN_B \
-  --tags bsub llac \
-  --medium '{"cpd00027":[-10,0],"cpd00007":[-10,0],"cpd00028":[-1,0]}'
+gemflow diagnose RUN_ID
+# model-level edit (seal reaction / set medium / bounds)
+gemflow curate RUN_ID --operations '[{"op":"seal_exchange","cpd":"..."}]' \
+  --rationale "..." --evidence "..."
+gemflow analyze RUN_ID
 ```
 
-Shared lumen: A's export can be B's import. Outputs `community_model.xml`,
-`simulation.json`, `report.md` with:
+If the edit was a **table** change (status/bitscore/new reaction), rebuild from
+draft instead of only re-analyzing:
 
-- total/per-species biomass
-- `crossfeed` metabolites
-- `tradeoff` Pareto sweep
-- `ratio_sweep` feasible ratios
+```bash
+gemflow rebuild RUN_ID
+```
 
-Known consortium → compare to measured growth/ratio/metabolites.
-Unknown pair → **hypothesis generation**, not proof of symbiosis. Run medium and
-uptake sensitivity; dFBA parameters need experimental data.
+`rebuild` = reset to draft + start. Re-apply model-level medium edits (e.g. O2)
+after the rebuild; they are not stored in the gapseq table.
+
+## 6. Community (2+ species)
+
+Use a consortium config; tags are arbitrary and all biology stays in YAML:
+
+```yaml
+community_id: bsub_llac
+members:
+  - {tag: bsub, model: /data/models/bsub.xml}
+  - {tag: llac, model: /data/models/llac.xml}
+medium:
+  mode: auto            # auto | union | intersection | csv | explicit
+objective: sum          # sum | balanced
+policies:
+  crossfeed: true
+```
+
+```bash
+gemflow community --config consortium.yaml
+```
+
+For a syntrophic pair, add data-driven policies:
+
+```yaml
+medium:
+  mode: csv
+  csv: /data/medium.csv
+  organic_scale: 0.075
+objective: balanced
+policies:
+  seal_uptake:
+    mc3: [organic]
+  seal_external: [cpd11640, cpd00047]
+  couplings:
+    mc3:
+      biomass: mc3_bio1
+      product: cpd01024
+      yield: 224
+      substrates: {cpd11640: -4, cpd00011: -1, cpd00001: 2}
+```
+
+Shared lumen: A's export can be B's import. Environment exchanges are opened
+for products (CH4/CO2/acetate) so mass balance does not trap them in the lumen.
+Outputs `community_model.xml`, `simulation.json`, `report.md` with total/per
+species biomass, crossfeed, tradeoff, ratio sweep, and `policy_report`.
+
+Do not blindly tune `yield` to force a ratio. If growth is zero, inspect the
+policy report and exchange fluxes first. Known consortium → compare to measured
+growth/ratio/metabolites. Unknown pair → hypothesis generation, not proof.
 
 ## 7. Validation language
 

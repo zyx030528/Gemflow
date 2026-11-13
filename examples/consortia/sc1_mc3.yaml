@@ -1,0 +1,40 @@
+# Example: syntrophic pair (SC1 + methanogen)
+# Tag names are arbitrary; all biology is in this file, not in the code.
+
+community_id: sc1_mc3
+members:
+  - tag: sc1
+    model: /path/to/SC1.xml
+  - tag: mc3
+    model: /path/to/MC3.xml
+
+medium:
+  mode: csv
+  csv: /path/to/SC1-medium_final.csv
+  organic_scale: 0.075
+
+objective: balanced       # SteadyCom-style equal specific growth
+
+policies:
+  crossfeed: true
+
+  # Methanogen can excrete organics but not take them up.
+  seal_uptake:
+    mc3:
+      - organic
+
+  # H2/formate are internal cross-feed carriers, not external substrates.
+  seal_external:
+    - cpd11640
+    - cpd00047
+
+  # Biomass <-> product coupling: 4 H2 + CO2 -> CH4 + 2 H2O.
+  couplings:
+    mc3:
+      biomass: mc3_bio1
+      product: cpd01024
+      yield: 224
+      substrates:
+        cpd11640: -4
+        cpd00011: -1
+        cpd00001: 2

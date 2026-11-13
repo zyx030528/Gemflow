@@ -246,6 +246,27 @@ run directory, review the report, then `--apply` or continue with
 `--auto-promote`. A reaction absent from the table cannot be invented from an EC
 number; use `add-reaction` with an explicit template.
 
+### Post-fill correction
+
+After `fill`, model-level edits do not need a rebuild:
+
+```bash
+gemflow diagnose RUN_ID
+gemflow curate RUN_ID \
+  --operations '[{"op":"set_medium","cpd":"cpd00007","lb":-10,"ub":0}]' \
+  --rationale "aerobic" --evidence "literature"
+gemflow analyze RUN_ID
+```
+
+A table-level edit does need a rebuild from draft:
+
+```bash
+gemflow rebuild RUN_ID
+```
+
+`rebuild` = reset to draft + start. Re-apply model-level medium edits (e.g. O2)
+afterwards; they are not part of the gapseq table.
+
 > **Batch annotation caveat**: the MCP/remote lookup tools are interactive, not
 > whole-genome annotators. For 2,000+ proteins use local eggNOG-mapper /
 > InterProScan, or the EBI batch service. The skill never fabricates a hit.
@@ -272,38 +293,68 @@ report.md
 
 ## 8. Community modeling (2+ species)
 
-Community = shared lumen. Each member model keeps its intracellular
-compartment; extracellular metabolites merge into `lumen`, so A's export can be
-B's import.
+Community = shared lumen. Each member keeps its intracellular compartment;
+extracellular metabolites merge into `lumen`, so A's export can be B's import.
+
+Use a generic consortium config (no organism-specific code):
+
+```yaml
+community_id: bsub_llac
+members:
+  - {tag: bsub, model: /data/models/bsub.xml}
+  - {tag: llac, model: /data/models/llac.xml}
+medium:
+  mode: auto            # auto | union | intersection | csv | explicit
+objective: sum          # sum | balanced
+policies:
+  crossfeed: true
+```
 
 ```bash
-gemflow community \
-  --run-ids RUN_A RUN_B \
-  --tags bsub llac \
-  --medium '{"cpd00027":[-10,0],"cpd00007":[-10,0],"cpd00028":[-1,0]}' \
-  --community-id my_community
+gemflow community --config consortium.yaml
+# or build only:
+python -c "import gemflow_community as gc; print(gc.build_config('consortium.yaml'))"
+```
+
+Optional policies (all tag-based, no hard-coded species):
+
+```yaml
+medium:
+  mode: csv
+  csv: /data/SC1-medium_final.csv
+  organic_scale: 0.075
+objective: balanced
+policies:
+  seal_uptake:
+    mc3: [organic]
+  seal_external: [cpd11640, cpd00047]
+  couplings:
+    mc3:
+      biomass: mc3_bio1
+      product: cpd01024
+      yield: 224
+      substrates: {cpd11640: -4, cpd00011: -1, cpd00001: 2}
 ```
 
 Outputs:
 
 ```text
-runs/my_community/community_model.xml
-runs/my_community/simulation.json
-runs/my_community/report.md
+runs/<community_id>/community_model.xml
+runs/<community_id>/simulation.json
+runs/<community_id>/report.md
 ```
 
-`simulation.json` contains:
-
-- `total_biomass`, `per_species`
-- `crossfeed`: metabolites exported by one species and imported by another
-- `tradeoff`: biomass-weight Pareto sweep
-- `ratio_sweep`: fixed-ratio feasibility
+`simulation.json` contains `total_biomass`, `per_species`, `crossfeed`,
+`tradeoff`, `ratio_sweep`, and `policy_report`.
 
 Interpretation:
 
 - known consortium → compare with measured growth/ratio/metabolites
-- unknown pair → treat as **hypothesis generation**, not a validated prediction
-- always run medium/uptake sensitivity; dFBA parameters need experimental data
+- unknown pair → **hypothesis generation**, not a validated prediction
+- do not tune `yield` arbitrarily to force a ratio; inspect H2/CH4/uptake fluxes
+- dFBA parameters need experimental data
+
+Examples: `examples/consortia/bsub_llac.yaml` and `examples/consortia/sc1_mc3.yaml`.
 
 ## 9. Optional MCP server
 

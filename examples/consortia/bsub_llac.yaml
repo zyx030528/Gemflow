@@ -1,0 +1,20 @@
+# Example: two bacteria, direct competition / cross-feeding
+# Replace model paths with your local SBML files.
+community_id: bsub_llac
+members:
+  - tag: bsub
+    model: /path/to/bsub.xml
+  - tag: llac
+    model: /path/to/llac.xml
+
+medium:
+  mode: auto          # auto | union | intersection | csv | explicit
+  # csv: /path/to/medium.csv
+  # organic_scale: 0.075
+
+objective: sum         # sum | balanced
+
+policies:
+  crossfeed: true
+  # seal_uptake:
+  #   llac: [organic]
