@@ -144,6 +144,8 @@ Then it starts the interactive pipeline, pauses at each stage, and asks again.
 At the draft checkpoint it can run eggNOG-mapper automatically
 (`$GEMFLOW_DATA/eggnog`), import the result, and run `pre-draft` in the same
 terminal before asking for `draft_b`.
+It runs `conda run -n ${GEMFLOW_EGGNOG_ENV:-eggnog} emapper.py`, so eggNOG can
+stay in its own env; set `GEMFLOW_EGGNOG_ENV` if your env name differs.
 `gemflow run ... --yes` accepts all defaults without prompting.
 
 ### Manual stage control
