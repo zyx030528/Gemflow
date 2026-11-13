@@ -163,6 +163,18 @@ def _genome_id(path: str | Path) -> str:
     return name.rsplit(".", 1)[0]
 
 
+def _default_run_id(genome: str) -> str:
+    """Use the input file stem, with _2/_3 suffixes if the run already exists."""
+    base = _genome_id(genome) or "run"
+    if not (RUNS / base).exists():
+        return base
+    for i in range(2, 1000):
+        cand = f"{base}_{i}"
+        if not (RUNS / cand).exists():
+            return cand
+    return f"{base}_{datetime.now():%Y%m%d_%H%M%S}"
+
+
 # ---------------------------------------------------------------------------
 # genome acquisition
 # ---------------------------------------------------------------------------
@@ -206,7 +218,7 @@ def _prepare_genome(genome: str, run_dir: Path) -> Path:
 # init / configure
 # ---------------------------------------------------------------------------
 def init_run(genome: str, domain_hint: str = "", run_id: str = "") -> dict:
-    rid = run_id or f"{_genome_id(genome)}_{datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:4]}"
+    rid = run_id or _default_run_id(genome)
     d = _run_dir(rid)
     genome_path = _prepare_genome(genome, d)
 

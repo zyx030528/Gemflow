@@ -90,7 +90,7 @@ Examples:
     s = sub.add_parser("init", help="start a run from a genome")
     s.add_argument("genome")
     s.add_argument("--domain-hint", default="")
-    s.add_argument("--run-id", default="")
+    s.add_argument("--run-id", default="", help="default: input file stem")
     s.set_defaults(func=lambda a: _json(w.init_run(a.genome, a.domain_hint, a.run_id)))
 
     s = sub.add_parser("configure", help="write gapseq_config.yaml")
@@ -280,7 +280,7 @@ Examples:
 
     s = sub.add_parser("run", help="interactive full run: defaults + Y/n + key=value overrides")
     s.add_argument("genome")
-    s.add_argument("--run-id", default="")
+    s.add_argument("--run-id", default="", help="default: input file stem")
     s.add_argument("--domain-hint", default="")
     s.add_argument("--yes", action="store_true", help="accept all defaults without asking")
     s.add_argument("--poll", type=float, default=30.0, help="seconds between status polls")
