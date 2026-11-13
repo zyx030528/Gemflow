@@ -72,6 +72,7 @@ Examples:
   gemflow run GENOME                 # interactive: defaults + Y/n + key=value
   gemflow init GENOME                # only create a run
   gemflow pre-draft RUN_ID           # annotation audit before draft
+  gemflow resume RUN_ID             # answer pauses / keep watching
   gemflow community --config FILE    # 2+ species community
 
   gemflow <command> -h               # detailed options for one command
@@ -257,11 +258,40 @@ Examples:
 
     s = sub.add_parser("rebuild", help="after a table edit: reset to draft and restart")
     s.add_argument("run_id")
+    s.add_argument("--resume", action="store_true",
+                   help="after starting, keep polling and ask at each pause")
+    s.add_argument("--yes", action="store_true")
+    s.add_argument("--poll", type=float, default=30.0)
+    s.add_argument("--stop-before", default="")
+
     def _rebuild(a):
         reset = gc.reset_from_stage(a.run_id, "draft")
         started = w.start_run(a.run_id)
-        return _json({"reset": reset, "start": started})
+        if a.resume:
+            import gemflow_run
+            watched = gemflow_run.watch_run(
+                a.run_id, a.yes, poll_interval=a.poll,
+                stop_before=a.stop_before)
+            return _json({"reset": reset, "start": started, "watch": watched})
+        return _json({"reset": reset, "start": started,
+                      "next_step": f"gemflow resume {a.run_id}"})
+
     s.set_defaults(func=_rebuild)
+
+    s = sub.add_parser("resume", help="watch a run and answer every pause interactively")
+    s.add_argument("run_id")
+    s.add_argument("--yes", action="store_true")
+    s.add_argument("--poll", type=float, default=30.0)
+    s.add_argument("--stop-before", default="",
+                   help="exit when the next question is this stage")
+
+    def _resume(a):
+        import gemflow_run
+        return _json(gemflow_run.watch_run(
+            a.run_id, a.yes, poll_interval=a.poll,
+            stop_before=a.stop_before))
+
+    s.set_defaults(func=_resume)
 
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")

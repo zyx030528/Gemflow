@@ -148,6 +148,16 @@ It runs `conda run -n ${GEMFLOW_EGGNOG_ENV:-eggnog} emapper.py`, so eggNOG can
 stay in its own env; set `GEMFLOW_EGGNOG_ENV` if your env name differs.
 `gemflow run ... --yes` accepts all defaults without prompting.
 
+If a run was started by `rebuild` (not by `gemflow run`), attach to it with:
+
+```bash
+gemflow resume RUN_ID
+```
+
+`resume` checks status, shows each pending question with defaults, accepts
+`key=value` overrides, and continues automatically. `gemflow rebuild RUN_ID
+--resume` does reset + start + this watch loop in one command.
+
 ### Manual stage control
 
 This is the mode an agent should use when the user wants to approve parameters:

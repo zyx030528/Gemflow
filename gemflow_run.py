@@ -190,6 +190,36 @@ def _pre_draft_checkpoint(rid: str, output_fn, input_fn, yes: bool,
     output_fn(f"pre-draft applied: promoted={applied.get('promoted')}")
 
 
+def watch_run(run_id: str, yes: bool = False, input_fn=input,
+              output_fn=print, poll_interval: float = 30.0,
+              stop_before: str = "") -> dict:
+    """Drive an already started run through every interactive pause."""
+    state = w._load_state(run_id)
+    threads = int((state.get("config") or {}).get("threads") or 8)
+    while True:
+        status = w.status_run(run_id)
+        if status.get("step") == "awaiting_input":
+            question = status.get("question") or {}
+            stage = question.get("stage", "")
+            if stop_before and stage == stop_before:
+                output_fn(f"stopped before {stop_before}; run_id={run_id}")
+                return status
+            if stage == "draft":
+                _pre_draft_checkpoint(run_id, output_fn, input_fn, yes, threads)
+            answers = _ask_fields(question, output_fn, input_fn, yes)
+            w.continue_run(run_id, answers)
+            continue
+        if status.get("model") or status.get("step") in ("done", "analyzed"):
+            output_fn(f"model: {status.get('model')}")
+            return status
+        if not status.get("running"):
+            output_fn(f"stopped: {status.get('step')} | {status.get('log_tail', '')[-300:]}")
+            return status
+        stages = status.get("stages") or {}
+        output_fn("stages: " + ", ".join(f"{k}={v}" for k, v in stages.items()))
+        time.sleep(poll_interval)
+
+
 def run_interactive(genome: str, run_id: str = "", domain_hint: str = "",
                yes: bool = False, input_fn=input, output_fn=print,
                poll_interval: float = 30.0) -> dict:
@@ -220,27 +250,8 @@ def run_interactive(genome: str, run_id: str = "", domain_hint: str = "",
         interactive=True,
     )
     output_fn("config written; starting interactive pipeline")
-    run_threads = int(cfg_answers.get("threads") or 8)
-
-    result = w.start_run(rid)
-    while True:
-        status = w.status_run(rid)
-        if status.get("step") == "awaiting_input":
-            question = status.get("question") or {}
-            if question.get("stage") == "draft":
-                _pre_draft_checkpoint(rid, output_fn, input_fn, yes, run_threads)
-            answers = _ask_fields(question, output_fn, input_fn, yes)
-            result = w.continue_run(rid, answers)
-            continue
-        if status.get("model") or status.get("step") in ("done", "analyzed"):
-            output_fn(f"model: {status.get('model')}")
-            return status
-        if not status.get("running") and status.get("step") != "awaiting_input":
-            output_fn(f"stopped: {status.get('step')} | {status.get('log_tail', '')[-300:]}")
-            return status
-        stages = status.get("stages") or {}
-        output_fn("stages: " + ", ".join(f"{k}={v}" for k, v in stages.items()))
-        time.sleep(poll_interval)
+    w.start_run(rid)
+    return watch_run(rid, yes, input_fn, output_fn, poll_interval)
 
 
 if __name__ == "__main__":

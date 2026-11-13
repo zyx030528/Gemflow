@@ -63,6 +63,15 @@ At the `draft` checkpoint it can run eggNOG-mapper automatically
 (`$GEMFLOW_DATA/eggnog`), import the result, and run `pre-draft` in the same
 terminal, so you do not need a second shell before draft.
 
+If a run was started outside `gemflow run`, attach with:
+
+```bash
+gemflow resume RUN_ID
+```
+
+It shows each pending question with defaults and accepts `key=value` overrides.
+`gemflow rebuild RUN_ID --resume` does reset + start + the same watch loop.
+
 ### Non-interactive
 
 ```bash
