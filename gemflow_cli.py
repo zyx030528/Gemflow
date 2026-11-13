@@ -67,10 +67,22 @@ Parameters
 
 Every model/table edit must carry evidence and is written to curation_log.md.
 """
+    short = """\
+Examples:
+  gemflow run GENOME                 # interactive: defaults + Y/n + key=value
+  gemflow init GENOME                # only create a run
+  gemflow pre-draft RUN_ID           # annotation audit before draft
+  gemflow community --config FILE    # 2+ species community
+
+  gemflow <command> -h               # detailed options for one command
+  gemflow help                       # full guide
+"""
+    global FULL_HELP
+    FULL_HELP = epilog
     p = argparse.ArgumentParser(
         prog="gemflow",
         description="Genome -> gapseq GEM -> evidence-driven curation -> community",
-        epilog=epilog,
+        epilog=short,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -282,6 +294,9 @@ Every model/table edit must carry evidence and is written to curation_log.md.
 
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))
+
+    s = sub.add_parser("help", help="print the full usage guide")
+    s.set_defaults(func=lambda a: (print(FULL_HELP), 0)[1])
 
     return p
 
