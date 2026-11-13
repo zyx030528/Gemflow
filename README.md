@@ -311,6 +311,12 @@ gemflow analyze RUN_ID
 gemflow report RUN_ID
 ```
 
+If `genome-medium.csv` exists, `analyze` uses that **gapseq-predicted medium**
+(maintaining the secretion direction), instead of overwriting it with the
+profile's glucose-only medium. The profile is still used for the substrate
+panel, thermo pair, and expected phenotypes. This is why O2 can come from the
+prediction rather than a manual `curate` call.
+
 Outputs in `$GEMFLOW_RUNS/RUN_ID/`:
 
 ```text

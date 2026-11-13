@@ -116,6 +116,10 @@ gemflow analyze RUN_ID    # substrate/auxotrophy/FVA/knockout/thermo
 gemflow report RUN_ID     # report.md + paths
 ```
 
+`analyze` consumes `genome-medium.csv` when present (gapseq's predicted medium)
+instead of resetting to the profile's glucose-only medium. The profile still
+provides the substrate panel, thermo pair, and expected phenotypes.
+
 Never poll more than once per user turn; stages take minutes.
 
 ## 4. Annotation evidence
