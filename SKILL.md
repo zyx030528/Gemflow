@@ -49,15 +49,15 @@ gemflow init GCF_000009045.1 --domain-hint Bacteria
 # -> run_id + questions
 ```
 
-### One-command wizard (defaults + Y/n + key=value)
+### One-command interactive run (defaults + Y/n + key=value)
 
 ```bash
-gemflow wizard GCF_000009045.1 --domain-hint Bacteria
+gemflow run GCF_000009045.1 --domain-hint Bacteria
 ```
 
 Each step shows defaults and asks `[Y/n]`; if `n`, enter one line such as
-`bitscore=150 threads=8 pathways=all`. The wizard then pauses at every stage
-and asks again. `--yes` accepts all defaults.
+`bitscore=150 threads=8 pathways=all`. It then pauses at every stage and asks
+again. `--yes` accepts all defaults.
 
 ### Non-interactive
 
