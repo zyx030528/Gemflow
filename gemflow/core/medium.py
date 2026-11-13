@@ -14,6 +14,57 @@ import cobra
 
 from .io import find_ex
 
+
+def apply_medium_csv(model, path, uptake_scale=1.0):
+    """Apply a gapseq/experimental medium CSV: compounds,name,maxFlux.
+
+    All extracellular exchanges are closed first, then each CSV compound is
+    opened for uptake. This is the correct way to consume gapseq's predicted
+    `genome-medium.csv` instead of overwriting it with a profile.
+    """
+    import csv
+    from pathlib import Path
+
+    # close all extracellular exchange reactions, except biomass exchanges
+    for rxn in model.reactions:
+        if len(rxn.metabolites) != 1:
+            continue
+        met = next(iter(rxn.metabolites))
+        if met.compartment not in ("e0", "e"):
+            continue
+        if met.id.split("_")[0] == "cpd11416" or rxn.objective_coefficient != 0:
+            continue
+        # Keep the secretion direction open; closing both directions traps
+        # acetate/CO2 and makes the model infeasible.
+        rxn.bounds = (0.0, 1000.0)
+
+    opened = []
+    with Path(path).open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            cpd = (row.get("compounds") or row.get("cpd") or "").strip()
+            if not cpd:
+                continue
+            try:
+                flux = abs(float(row.get("maxFlux") or row.get("flux") or 0))
+            except ValueError:
+                continue
+            rxn = find_ex(model, cpd)
+            if rxn is None:
+                continue
+            rxn.bounds = (-flux * float(uptake_scale), 1000.0)
+            opened.append(cpd)
+
+    # gapseq medium CSVs sometimes omit CO2/other inorganics; keep the
+    # standard inorganic set available unless the CSV overrides it.
+    for cpd in INORGANIC:
+        if cpd in opened:
+            continue
+        rxn = find_ex(model, cpd)
+        if rxn is not None:
+            rxn.bounds = (-1000.0, 0.0)
+            opened.append(cpd)
+    return opened
+
 # 通用无机盐/离子（几乎任何菌都需要的胞外无机物，用于基本培养基）。
 INORGANIC = {
     "cpd00001", "cpd00971", "cpd00205", "cpd00099", "cpd00009", "cpd00254",

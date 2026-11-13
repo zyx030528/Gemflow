@@ -860,7 +860,7 @@ def save_facts(run_id: str, facts: dict) -> dict:
 # downstream analysis
 # ---------------------------------------------------------------------------
 def analyze_run(run_id: str, analyses: list[str] | None = None) -> dict:
-    from gemflow.core import load, apply_profile
+    from gemflow.core import load, apply_profile, apply_medium_csv
     from gemflow.core import analysis as A
     from gemflow.core.thermo import threshold
     from gemflow.profiles import load_profile
@@ -879,15 +879,27 @@ def analyze_run(run_id: str, analyses: list[str] | None = None) -> dict:
     profile = load_profile(profile_name)
 
     model = load(str(model_path))
-    if not model_path.name.startswith("model_curated"):
+    medium_csv = d / "genome-medium.csv"
+    medium_from_prediction = (not model_path.name.startswith("model_curated")
+                              and medium_csv.exists())
+    if medium_from_prediction:
+        # Consume gapseq's predicted medium instead of overwriting it with a
+        # profile (which may lack O2 and cause a false growth=0).
+        apply_medium_csv(model, str(medium_csv))
+        summary_medium = str(medium_csv)
+    elif not model_path.name.startswith("model_curated"):
         model, bio = apply_profile(model, profile)
         model.objective = bio
+        summary_medium = f"profile:{profile_name}"
+    else:
+        summary_medium = "curated"
     sol = model.optimize()
     if sol.status != "optimal":
         return {"run_id": run_id, "error": "no feasible growth", "status": sol.status}
 
     summary: dict[str, Any] = {
         "run_id": run_id, "profile": profile_name, "model": str(model_path),
+        "medium": summary_medium,
         "growth_rate": round(float(sol.objective_value), 6),
         "files": {},
     }
@@ -895,7 +907,8 @@ def analyze_run(run_id: str, analyses: list[str] | None = None) -> dict:
     if "substrate_screen" in wanted:
         rows = A.substrate_screen(
             model, profile,
-            preserve_medium=model_path.name.startswith("model_curated"))
+            preserve_medium=(model_path.name.startswith("model_curated")
+                             or medium_from_prediction))
         p = out / "substrate_screen.tsv"
         p.write_text("substrate\tname\tgrowth\tfeasible\n" + "\n".join(
             f"{r['substrate']}\t{r['name']}\t{r['growth']}\t{r['feasible']}" for r in rows), encoding="utf-8")
