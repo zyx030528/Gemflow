@@ -3,7 +3,12 @@
 """Terminal run: show defaults, ask Y/n, accept `key=value` overrides."""
 from __future__ import annotations
 
+import gzip
+import os
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 import gemflow_workflow as w
 
@@ -63,7 +68,74 @@ def _ask_fields(question: dict, output, input_fn, yes: bool) -> dict:
     return answers
 
 
-def _pre_draft_checkpoint(rid: str, output_fn, input_fn, yes: bool) -> None:
+def _find_protein_faa(rid: str, output_fn, input_fn) -> Path | None:
+    """Find/prepare the protein FASTA used by eggNOG-mapper."""
+    d = w._run_dir(rid)
+    for name in ("genome.faa", "annotation_input.faa"):
+        if (d / name).exists():
+            return d / name
+    for name in ("genome.faa.gz", "genome.fna.gz"):
+        p = d / name
+        if p.exists():
+            out = d / "annotation_input.faa"
+            with gzip.open(p, "rb") as src, out.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            return out
+    # protein input is copied to genome.fna; nucleotide input needs a .faa from gapseq
+    p = d / "genome.fna"
+    if p.exists():
+        state = w._load_state(rid)
+        raw = str(state.get("genome_input") or "").lower()
+        if raw.endswith((".faa", ".faa.gz")):
+            return p
+    user = input_fn("蛋白 FASTA 路径（eggNOG 输入，回车跳过自动注释）: ").strip()
+    return Path(user).expanduser() if user else None
+
+
+def _run_eggnog(rid: str, threads: int, output_fn, input_fn) -> tuple[Path, Path] | None:
+    d = w._run_dir(rid)
+    faa = _find_protein_faa(rid, output_fn, input_fn)
+    if faa is None or not faa.exists():
+        output_fn("no protein FASTA; skip automatic eggNOG")
+        return None
+
+    data = Path(os.environ.get("GEMFLOW_DATA", str(Path.home() / "gemflow-data")))
+    db = data / "eggnog"
+    if not (db / "eggnog.db").exists():
+        output_fn(f"eggNOG DB not found at {db}; skip automatic annotation")
+        return None
+    env = os.environ.get("GEMFLOW_EGGNOG_ENV", "eggnog")
+    conda = shutil.which("conda") or str(Path.home() / "miniconda3/bin/conda")
+
+    outdir = d / "eggnog"
+    outdir.mkdir(exist_ok=True)
+    prefix = outdir / "annotation"
+    cmd = [
+        conda, "run", "-n", env, "emapper.py",
+        "-m", "diamond", "--itype", "proteins",
+        "--data_dir", str(db),
+        "-i", str(faa),
+        "-o", str(prefix),
+        "--cpu", str(max(1, int(threads))),
+    ]
+    output_fn("running: " + " ".join(cmd))
+    proc = subprocess.run(cmd, text=True, capture_output=True)
+    if proc.stdout:
+        output_fn(proc.stdout[-2000:])
+    if proc.returncode != 0:
+        output_fn((proc.stderr or proc.stdout)[-2000:])
+        output_fn("eggNOG-mapper failed; you can provide an existing TSV instead")
+        return None
+    ann = Path(str(prefix) + ".emapper.annotations")
+    hits = Path(str(prefix) + ".emapper.hits")
+    if not ann.exists():
+        output_fn(f"expected output missing: {ann}")
+        return None
+    return ann, hits
+
+
+def _pre_draft_checkpoint(rid: str, output_fn, input_fn, yes: bool,
+                          threads: int = 8) -> None:
     """Offer annotation import + pre-draft audit inside the same terminal run."""
     if yes:
         return
@@ -71,21 +143,32 @@ def _pre_draft_checkpoint(rid: str, output_fn, input_fn, yes: bool) -> None:
             output_fn, "\n[draft checkpoint] 先做 eggNOG/InterPro 注释校正再 draft?", input_fn, False):
         return
 
-    path = input_fn("注释文件路径（.emapper.annotations / InterPro .tsv，回车跳过导入）: ").strip()
-    if path:
-        from pathlib import Path
-        p = Path(path).expanduser()
-        if not p.exists():
-            output_fn(f"file not found: {p}")
-        elif p.name == "annotations.tsv":
-            output_fn("using existing annotations.tsv")
-        elif "emapper.annotations" in p.name:
-            hits = input_fn("可选 .emapper.hits 路径（回车自动找）: ").strip()
-            import gemflow_correct as gc
-            output_fn(str(gc.import_eggnog_tsv(rid, str(p), hits_path=hits)))
+    ann_path = None
+    hits_path = ""
+    if _ask_yes_no(output_fn, "自动运行 eggNOG-mapper?（DB: $GEMFLOW_DATA/eggnog）", input_fn, True):
+        made = _run_eggnog(rid, threads, output_fn, input_fn)
+        if made:
+            ann_path, hits_path = made
         else:
-            import gemflow_correct as gc
-            output_fn(str(gc.import_interpro_tsv(rid, str(p))))
+            output_fn("自动注释未完成，可以手工提供已有 TSV")
+    if ann_path is None:
+        path = input_fn("已有注释文件路径（.emapper.annotations / InterPro .tsv，回车跳过导入）: ").strip()
+        if path:
+            p = Path(path).expanduser()
+            if not p.exists():
+                output_fn(f"file not found: {p}")
+            elif p.name == "annotations.tsv":
+                output_fn("using existing annotations.tsv")
+            elif "emapper.annotations" in p.name:
+                ann_path = p
+                hits_path = input_fn("可选 .emapper.hits 路径（回车自动找）: ").strip()
+            else:
+                import gemflow_correct as gc
+                output_fn(str(gc.import_interpro_tsv(rid, str(p))))
+    if ann_path is not None:
+        import gemflow_correct as gc
+        output_fn(str(gc.import_eggnog_tsv(
+            rid, str(ann_path), hits_path=str(hits_path))))
 
     import gemflow_pre_draft as pd
     rep = pd.run(w._run_dir(rid), 0)
@@ -137,6 +220,7 @@ def run_interactive(genome: str, run_id: str = "", domain_hint: str = "",
         interactive=True,
     )
     output_fn("config written; starting interactive pipeline")
+    run_threads = int(cfg_answers.get("threads") or 8)
 
     result = w.start_run(rid)
     while True:
@@ -144,7 +228,7 @@ def run_interactive(genome: str, run_id: str = "", domain_hint: str = "",
         if status.get("step") == "awaiting_input":
             question = status.get("question") or {}
             if question.get("stage") == "draft":
-                _pre_draft_checkpoint(rid, output_fn, input_fn, yes)
+                _pre_draft_checkpoint(rid, output_fn, input_fn, yes, run_threads)
             answers = _ask_fields(question, output_fn, input_fn, yes)
             result = w.continue_run(rid, answers)
             continue
