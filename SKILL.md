@@ -152,6 +152,15 @@ gemflow optimize-corrections RUN_ID --kind auxotrophy --dataset gold.tsv
 It proposes biosynthesis reactions to seal for false-negative auxotrophy and
 writes `optimize_corrections.tsv` / `.json` with a `curate_operations` field.
 
+For the manual-vs-automatic comparison:
+
+```bash
+gemflow compare RUN_ID --manual manual.xml --medium genome-medium.csv
+```
+
+Writes `compare_manual.json` / `.tsv` with reaction, gene, growth and
+auxotrophy differences under the same medium.
+
 Never poll more than once per user turn; stages take minutes.
 
 ## 4. Annotation evidence

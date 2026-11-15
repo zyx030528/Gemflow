@@ -351,6 +351,20 @@ Examples:
 
     s.set_defaults(func=_optimize)
 
+    s = sub.add_parser("compare",
+                       help="compare a gemflow model with a manual model under one medium")
+    s.add_argument("run_id")
+    s.add_argument("--manual", required=True, help="manual SBML model path")
+    s.add_argument("--medium", default="", help="override medium CSV")
+    s.add_argument("--model", default="", help="override gemflow model")
+
+    def _compare(a):
+        import gemflow_compare
+        return _json(gemflow_compare.compare_models(
+            a.run_id, a.manual, a.medium, a.model))
+
+    s.set_defaults(func=_compare)
+
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")
     s.add_argument("--domain-hint", default="")
