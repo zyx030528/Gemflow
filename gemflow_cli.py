@@ -322,6 +322,20 @@ Examples:
 
     s.set_defaults(func=_validate)
 
+    s = sub.add_parser("review", help="list mismatches and suggest R3/R7 (no auto apply)")
+    s.add_argument("run_id")
+    s.add_argument("--dataset", required=True)
+    s.add_argument("--kind", required=True,
+                   choices=["auxotrophy", "substrate", "essential", "growth"])
+    s.add_argument("--model", default="")
+
+    def _review(a):
+        import gemflow_validate
+        return _json(gemflow_validate.review(
+            a.run_id, a.dataset, a.kind, a.model))
+
+    s.set_defaults(func=_review)
+
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")
     s.add_argument("--domain-hint", default="")

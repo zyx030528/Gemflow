@@ -349,6 +349,17 @@ cpd00041	0
 accuracy, precision, recall, F1 and MCC in `validation_<kind>.json`. This is
 not a model-vs-model comparison.
 
+To turn mismatches into a review table without changing the model:
+
+```bash
+gemflow review RUN_ID --kind auxotrophy --dataset gold.tsv
+```
+
+It writes `review_<kind>.tsv` and `review_<kind>.md`: condition, expected,
+predicted, FP/FN direction, model reactions, suggested R rule. It never applies
+the change automatically; confirm the reaction and evidence, then use
+`gemflow curate` or `gemflow table-rule`.
+
 Outputs in `$GEMFLOW_RUNS/RUN_ID/`:
 
 ```text

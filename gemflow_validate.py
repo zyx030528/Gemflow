@@ -79,7 +79,9 @@ def validate(run_id: str, dataset: str, kind: str,
         for r in rows:
             cpd = (r.get("condition") or r.get("cpd") or "").strip()
             details.append({"condition": cpd, "expected": _as_bool(r["expected"]),
-                            "predicted": pred.get(cpd)})
+                            "predicted": pred.get(cpd),
+                            "source": r.get("source", ""),
+                            "status": r.get("status", "")})
         pairs = [(x["expected"], bool(x["predicted"])) for x in details
                  if x["predicted"] is not None]
         result = _confusion(pairs)
@@ -92,7 +94,9 @@ def validate(run_id: str, dataset: str, kind: str,
         for r in rows:
             cpd = (r.get("condition") or r.get("cpd") or "").strip()
             details.append({"condition": cpd, "expected": _as_bool(r["expected"]),
-                            "predicted": pred.get(cpd)})
+                            "predicted": pred.get(cpd),
+                            "source": r.get("source", ""),
+                            "status": r.get("status", "")})
         pairs = [(x["expected"], bool(x["predicted"])) for x in details
                  if x["predicted"] is not None]
         result = _confusion(pairs)
@@ -102,7 +106,9 @@ def validate(run_id: str, dataset: str, kind: str,
         for r in rows:
             gene = (r.get("condition") or r.get("gene") or "").strip()
             details.append({"condition": gene, "expected": _as_bool(r["expected"]),
-                            "predicted": gene in ess})
+                            "predicted": gene in ess,
+                            "source": r.get("source", ""),
+                            "status": r.get("status", "")})
         result = _confusion([(x["expected"], x["predicted"]) for x in details])
     elif kind == "growth":
         sol = model.optimize()
@@ -127,3 +133,87 @@ def validate(run_id: str, dataset: str, kind: str,
                       encoding="utf-8")
     out["report"] = str(report)
     return out
+
+
+def review(run_id: str, dataset: str, kind: str, model_path: str = "") -> dict:
+    """List mismatches + model reactions + suggested R-rule (no auto apply)."""
+    res = validate(run_id, dataset, kind, model_path)
+    path = _model_path(run_id, model_path)
+    model = cobra.io.read_sbml_model(str(path))
+    medium_csv = w._run_dir(run_id) / "genome-medium.csv"
+    if not path.name.startswith("model_curated") and medium_csv.exists():
+        apply_medium_csv(model, str(medium_csv))
+
+    rows = []
+    for d in res.get("details", []):
+        if d.get("predicted") is None or bool(d["expected"]) == bool(d["predicted"]):
+            continue
+        condition = str(d.get("condition", ""))
+        expected = bool(d["expected"])
+        predicted = bool(d["predicted"])
+        direction = "FP" if predicted and not expected else "FN"
+        reactions = []
+        if kind in ("auxotrophy", "substrate"):
+            for rxn in model.reactions:
+                if any(met.id.split("_")[0] == condition for met in rxn.metabolites):
+                    reactions.append(f"{rxn.id}({rxn.name[:35]})")
+                    if len(reactions) >= 8:
+                        break
+        elif kind == "essential":
+            if condition in model.genes:
+                reactions = [f"{r.id}({r.name[:35]})" for r in model.genes.get_by_id(condition).reactions][:8]
+
+        if kind == "auxotrophy":
+            if direction == "FP":
+                rule = "R3"
+                action = "seal a biosynthesis reaction (model prototroph, literature auxotroph)"
+            else:
+                rule = "R7/R2"
+                action = "add a biosynthesis reaction or retry find at lower bitscore"
+        elif kind == "substrate":
+            if direction == "FP":
+                rule = "R3/R6"
+                action = "seal uptake/pathway or demote the table row"
+            else:
+                rule = "R7/R2"
+                action = "add transporter/pathway or retry find"
+        else:
+            rule = "R3/R7"
+            action = "inspect gene-reaction and seal/add with evidence"
+
+        rows.append({
+            "condition": condition,
+            "expected": int(expected),
+            "predicted": int(predicted),
+            "direction": direction,
+            "model_reactions": "; ".join(reactions),
+            "suggested_rule": rule,
+            "suggested_action": action,
+            "source": d.get("source", ""),
+            "status": d.get("status", ""),
+        })
+
+    d = w._run_dir(run_id)
+    tsv = d / f"review_{kind}.tsv"
+    with tsv.open("w", encoding="utf-8", newline="") as f:
+        cols = ["condition", "expected", "predicted", "direction",
+                "model_reactions", "suggested_rule", "suggested_action",
+                "source", "status"]
+        import csv as _csv
+        wtr = _csv.DictWriter(f, fieldnames=cols, delimiter="\t")
+        wtr.writeheader()
+        wtr.writerows(rows)
+
+    md = d / f"review_{kind}.md"
+    lines = [f"# Review: {kind}", "",
+             f"- run: {run_id}", f"- dataset: {res['dataset']}",
+             f"- accuracy: {res.get('accuracy')}", f"- n: {res.get('n')}",
+             "", "| condition | expected | predicted | direction | rule | reactions |",
+             "|---|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r['condition']} | {r['expected']} | {r['predicted']} | "
+                     f"{r['direction']} | {r['suggested_rule']} | {r['model_reactions']} |")
+    lines += ["", "No automatic apply. Confirm the reaction and evidence first.", ""]
+    md.write_text("\n".join(lines), encoding="utf-8")
+    return {**res, "mismatches": len(rows), "review_tsv": str(tsv),
+            "review_md": str(md), "rows": rows}

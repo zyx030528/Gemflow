@@ -134,6 +134,15 @@ gemflow validate RUN_ID --kind auxotrophy --dataset gold.tsv
 The command reports TP/FP/TN/FN, accuracy, precision, recall, F1 and MCC in
 `validation_<kind>.json`. It is not a model-vs-model comparison.
 
+To see mismatches and suggested rules without applying them:
+
+```bash
+gemflow review RUN_ID --kind auxotrophy --dataset gold.tsv
+```
+
+Outputs `review_<kind>.tsv` / `.md` with FP/FN direction, model reactions and
+R3/R7 suggestions. Apply only after confirming evidence.
+
 Never poll more than once per user turn; stages take minutes.
 
 ## 4. Annotation evidence
