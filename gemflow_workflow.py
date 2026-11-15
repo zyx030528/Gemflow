@@ -514,13 +514,17 @@ def _question_for(stage: str, cfg: dict) -> dict:
             ],
         }
     if stage == "medium":
+        current = str(cfg.get("medium") or "auto")
+        is_upload = current.lower() not in ("auto", "none", "")
         return {
-            "id": "medium", "stage": "medium", "title": "medium：培养基",
+            "id": "medium", "stage": "medium",
+            "title": f"medium：培养基（当前：{current}）",
             "fields": [
-                {"key": "medium", "label": "培养基来源", "type": "choice",
-                 "choices": ["auto", "upload"], "default": "auto"},
-                {"key": "medium_file", "label": "上传 medium.csv 的完整路径（auto 可留空）",
-                 "type": "text", "default": ""},
+                {"key": "medium", "label": "培养基来源（保留当前值 / 改为 auto / 改为 upload）",
+                 "type": "choice", "choices": ["auto", "upload"],
+                 "default": "upload" if is_upload else "auto"},
+                {"key": "medium_file", "label": "medium.csv 的完整路径",
+                 "type": "text", "default": current if is_upload else ""},
             ],
         }
     if stage == "fill":
@@ -569,9 +573,15 @@ def _apply_answers(cfg: dict, stage: str, answers: dict) -> dict:
     elif stage == "draft":
         cfg["draft_b"] = str(answers.get("draft_b") or "auto")
     elif stage == "medium":
-        mode = str(answers.get("medium") or "auto")
-        if mode == "upload" and answers.get("medium_file"):
-            cfg["medium"] = str(answers["medium_file"])
+        mode = answers.get("medium")
+        path = answers.get("medium_file")
+        # Empty answers mean "keep the configured medium"; never silently
+        # reset a user-provided CSV to auto.
+        if mode is None and not path:
+            return cfg
+        if mode == "upload" or (mode is None and path):
+            if path:
+                cfg["medium"] = str(path)
         else:
             cfg["medium"] = "auto"
     elif stage == "fill":
