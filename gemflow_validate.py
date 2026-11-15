@@ -164,12 +164,12 @@ def review(run_id: str, dataset: str, kind: str, model_path: str = "") -> dict:
                 reactions = [f"{r.id}({r.name[:35]})" for r in model.genes.get_by_id(condition).reactions][:8]
 
         if kind == "auxotrophy":
-            if direction == "FP":
+            if predicted and not expected:
+                rule = "R7/R2"
+                action = "add a biosynthesis reaction (model auxotroph, literature prototroph)"
+            else:
                 rule = "R3"
                 action = "seal a biosynthesis reaction (model prototroph, literature auxotroph)"
-            else:
-                rule = "R7/R2"
-                action = "add a biosynthesis reaction or retry find at lower bitscore"
         elif kind == "substrate":
             if direction == "FP":
                 rule = "R3/R6"
