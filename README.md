@@ -360,6 +360,20 @@ predicted, FP/FN direction, model reactions, suggested R rule. It never applies
 the change automatically; confirm the reaction and evidence, then use
 `gemflow curate` or `gemflow table-rule`.
 
+### Prototype: minimal correction search
+
+```bash
+gemflow optimize-corrections RUN_ID \
+  --kind auxotrophy --dataset gold.tsv --max-edits 8
+```
+
+This is the first EviCuration prototype. It greedily tries candidate
+biosynthesis reactions that turn a false-negative auxotrophy prediction into an
+auxotroph, and writes `optimize_corrections.tsv` +
+`optimize_corrections.json`. It does **not** edit the model; the JSON contains a
+`curate_operations` field for the proposed edits. It is a heuristic, not the
+final MILP formulation.
+
 Outputs in `$GEMFLOW_RUNS/RUN_ID/`:
 
 ```text

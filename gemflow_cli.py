@@ -336,6 +336,21 @@ Examples:
 
     s.set_defaults(func=_review)
 
+    s = sub.add_parser("optimize-corrections",
+                       help="greedy minimal reaction edits to improve auxotrophy accuracy")
+    s.add_argument("run_id")
+    s.add_argument("--dataset", required=True)
+    s.add_argument("--kind", default="auxotrophy", choices=["auxotrophy"])
+    s.add_argument("--max-edits", type=int, default=8)
+    s.add_argument("--model", default="")
+
+    def _optimize(a):
+        import gemflow_optimize
+        return _json(gemflow_optimize.optimize_corrections(
+            a.run_id, a.dataset, a.kind, a.max_edits, a.model))
+
+    s.set_defaults(func=_optimize)
+
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")
     s.add_argument("--domain-hint", default="")

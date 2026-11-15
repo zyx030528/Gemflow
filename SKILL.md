@@ -143,6 +143,15 @@ gemflow review RUN_ID --kind auxotrophy --dataset gold.tsv
 Outputs `review_<kind>.tsv` / `.md` with FP/FN direction, model reactions and
 R3/R7 suggestions. Apply only after confirming evidence.
 
+For a first minimal-edit search (heuristic, no auto apply):
+
+```bash
+gemflow optimize-corrections RUN_ID --kind auxotrophy --dataset gold.tsv
+```
+
+It proposes biosynthesis reactions to seal for false-negative auxotrophy and
+writes `optimize_corrections.tsv` / `.json` with a `curate_operations` field.
+
 Never poll more than once per user turn; stages take minutes.
 
 ## 4. Annotation evidence

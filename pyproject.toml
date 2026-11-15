@@ -34,6 +34,7 @@ py-modules = [
     "gemflow_pre_draft",
     "gemflow_run",
     "gemflow_validate",
+    "gemflow_optimize",
 ]
 
 [tool.setuptools.packages.find]
