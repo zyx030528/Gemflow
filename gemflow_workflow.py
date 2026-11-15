@@ -444,10 +444,14 @@ else
 fi
 
 if [ -n "$MEDIUM_FILE" ] && [ -s "$MEDIUM_FILE" ]; then
-  if [ "$MEDIUM_FILE" != "$RUN_DIR/$ID-medium.csv" ]; then cp -f "$MEDIUM_FILE" "$ID-medium.csv"; fi
-  echo "[skip] medium (user file)"
-  echo done > stage_medium.status; touch stage_medium.done
-  pause_after medium
+  if [ -f stage_medium.done ]; then
+    echo "[skip] medium (user file)"
+  else
+    if [ "$MEDIUM_FILE" != "$RUN_DIR/$ID-medium.csv" ]; then cp -f "$MEDIUM_FILE" "$ID-medium.csv"; fi
+    echo "[skip] medium (user file)"
+    echo done > stage_medium.status; touch stage_medium.done
+    pause_after medium
+  fi
 elif stage_done medium "$ID-medium.csv"; then
   echo "[skip] medium"
 else
