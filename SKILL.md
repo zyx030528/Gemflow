@@ -124,6 +124,16 @@ gemflow report RUN_ID     # report.md + paths
 instead of resetting to the profile's glucose-only medium. The profile still
 provides the substrate panel, thermo pair, and expected phenotypes.
 
+For accuracy against experiments/literature:
+
+```bash
+gemflow validate RUN_ID --kind auxotrophy --dataset gold.tsv
+```
+
+`gold.tsv` is `condition<TAB>expected`; `1` means auxotroph/grows/essential.
+The command reports TP/FP/TN/FN, accuracy, precision, recall, F1 and MCC in
+`validation_<kind>.json`. It is not a model-vs-model comparison.
+
 Never poll more than once per user turn; stages take minutes.
 
 ## 4. Annotation evidence

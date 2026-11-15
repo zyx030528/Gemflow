@@ -33,6 +33,7 @@ py-modules = [
     "gemflow_community",
     "gemflow_pre_draft",
     "gemflow_run",
+    "gemflow_validate",
 ]
 
 [tool.setuptools.packages.find]

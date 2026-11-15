@@ -307,6 +307,21 @@ Examples:
 
     s.set_defaults(func=_watch)
 
+    s = sub.add_parser("validate", help="score a model against an experimental TSV")
+    s.add_argument("run_id")
+    s.add_argument("--dataset", required=True,
+                   help="TSV with columns condition<TAB>expected")
+    s.add_argument("--kind", required=True,
+                   choices=["auxotrophy", "substrate", "essential", "growth"])
+    s.add_argument("--model", default="", help="optional model XML override")
+
+    def _validate(a):
+        import gemflow_validate
+        return _json(gemflow_validate.validate(
+            a.run_id, a.dataset, a.kind, a.model))
+
+    s.set_defaults(func=_validate)
+
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")
     s.add_argument("--domain-hint", default="")

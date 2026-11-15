@@ -328,6 +328,27 @@ profile's glucose-only medium. The profile is still used for the substrate
 panel, thermo pair, and expected phenotypes. This is why O2 can come from the
 prediction rather than a manual `curate` call.
 
+### Accuracy validation
+
+```bash
+gemflow validate RUN_ID --kind auxotrophy --dataset mkd1_auxotrophy.tsv
+gemflow validate RUN_ID --kind substrate --dataset substrates.tsv
+gemflow validate RUN_ID --kind essential --dataset essential.tsv
+```
+
+Dataset format is `condition<TAB>expected`:
+
+```tsv
+condition	expected
+cpd00035	1
+cpd00051	1
+cpd00041	0
+```
+
+`1` = expected auxotroph / grows / essential. The command reports TP/FP/TN/FN,
+accuracy, precision, recall, F1 and MCC in `validation_<kind>.json`. This is
+not a model-vs-model comparison.
+
 Outputs in `$GEMFLOW_RUNS/RUN_ID/`:
 
 ```text
