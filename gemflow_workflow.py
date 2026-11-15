@@ -746,10 +746,10 @@ def status_run(run_id: str) -> dict:
     pause = _read_pause(d)
     cfg = state.get("config") or {}
 
-    if pause and not failed:
+    if pause and not failed and not running:
         nxt = "gemflow_continue"
         question = _question_for(_next_stage(pause), cfg)
-    elif state.get("step") == "awaiting_input" and state.get("question") and not failed:
+    elif state.get("step") == "awaiting_input" and state.get("question") and not failed and not running:
         nxt = "gemflow_continue"
         question = state["question"]
     elif state.get("step") == "initialized":
@@ -785,7 +785,8 @@ def status_run(run_id: str) -> dict:
 
     out = {
         "run_id": run_id,
-        "step": "awaiting_input" if question else state.get("step"),
+        "step": ("awaiting_input" if question else
+                 ("gapseq_running" if running else state.get("step"))),
         "running": running,
         "pid": pid,
         "wsl_pid": wsl_pid,
