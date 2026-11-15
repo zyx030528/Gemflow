@@ -451,6 +451,7 @@ def reset_from_stage(run_id: str, stage: str = "draft") -> dict:
     arch.mkdir(exist_ok=True)
     patterns = [
         "stage_pre-draft.*", "stage_draft.*", "stage_medium.*", "stage_fill.*",
+        "interactive.pause",
         "genome-draft.*", "genome-medium.csv", "genome.xml",
         "model.xml", "model_curated_*.xml", "gapseq.done", "gapseq.pid",
         "analysis",
