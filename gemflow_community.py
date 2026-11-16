@@ -19,7 +19,7 @@ import gemflow_workflow as w
 from gemflow.community.community import (
     LUMEN, add_lumen_medium, build_community, crossfeed, growth, set_objective,
 )
-from gemflow.community.ratio import ratio_sweep, tradeoff
+from gemflow.community.ratio import ratio_range, ratio_sweep, tradeoff
 
 
 def _biomass_reaction(model) -> str:
@@ -389,8 +389,38 @@ def _simulate_built(built: dict, fixed_value: float = 0.05,
     if sol.status == "optimal" and len(bios) == 2:
         tradeoff_rows = tradeoff(community, bios[0], bios[1], n=11)
     ratio_rows = []
+    ratio_bounds = None
     if sol.status == "optimal" and len(bios) == 2:
         ratio_rows = ratio_sweep(community, bios[0], bios[1], fixed_value)
+        ratio_bounds = ratio_range(community, bios[0], bios[1])
+
+    out = Path(built["path"])
+    exchange_path = out / "exchange_summary.tsv"
+    with exchange_path.open("w", encoding="utf-8", newline="") as f:
+        wtr = csv.writer(f, delimiter="\t")
+        wtr.writerow(["reaction", "flux"])
+        for rxn in community.reactions:
+            if rxn.id.startswith("EX_") and abs(sol.fluxes.get(rxn.id, 0.0)) > 1e-8:
+                wtr.writerow([rxn.id, round(float(sol.fluxes[rxn.id]), 6)])
+
+    crossfeed_path = out / "crossfeed.tsv"
+    with crossfeed_path.open("w", encoding="utf-8", newline="") as f:
+        wtr = csv.writer(f, delimiter="\t")
+        wtr.writerow(["metabolite", "exported_by", "imported_by", "net"])
+        for c in cf:
+            wtr.writerow([
+                c["metabolite"],
+                "; ".join(f"{r}:{round(float(v), 6)}" for r, v in c["exported_by"]),
+                "; ".join(f"{r}:{round(float(v), 6)}" for r, v in c["imported_by"]),
+                round(float(c["net"]), 6),
+            ])
+
+    ratio_path = out / "ratio_range.tsv"
+    with ratio_path.open("w", encoding="utf-8", newline="") as f:
+        wtr = csv.writer(f, delimiter="\t")
+        wtr.writerow(["ratio", "status", "total", "feasible"])
+        for row in (ratio_bounds or {}).get("rows", []):
+            wtr.writerow([row["ratio"], row["status"], row["total"], row["feasible"]])
 
     result = {
         "community_id": built["community_id"],
@@ -402,10 +432,13 @@ def _simulate_built(built: dict, fixed_value: float = 0.05,
         "crossfeed": cf,
         "tradeoff": tradeoff_rows,
         "ratio_sweep": ratio_rows,
-        "model": str(Path(built["path"]) / "community_model.xml"),
+        "ratio_range": ratio_bounds,
+        "exchange_summary": str(exchange_path),
+        "crossfeed_tsv": str(crossfeed_path),
+        "ratio_range_tsv": str(ratio_path),
+        "model": str(out / "community_model.xml"),
         "path": built["path"],
     }
-    out = Path(built["path"])
     (out / "simulation.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2, default=str),
         encoding="utf-8")
@@ -420,6 +453,11 @@ def _simulate_built(built: dict, fixed_value: float = 0.05,
     ]
     for c in cf[:10]:
         lines.append(f"  - {c['metabolite']}: export {c['exported_by'][:2]} → import {c['imported_by'][:2]}")
+    if ratio_bounds:
+        lines.append(f"- feasible ratio range: {ratio_bounds.get('min')}–{ratio_bounds.get('max')}"
+                     f" (n={ratio_bounds.get('n_feasible')})")
+    lines.append(f"- crossfeed table: {crossfeed_path.name}")
+    lines.append(f"- ratio table: {ratio_path.name}")
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return result
 
@@ -538,4 +576,5 @@ def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
                             balanced=(cfg["objective"] == "balanced"))
     result["config"] = cfg["path"]
     result["policies"] = cfg["policies"]
+    result["policy_report"] = built["info"].get("policies")
     return result

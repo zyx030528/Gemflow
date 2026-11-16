@@ -31,6 +31,46 @@ def tradeoff(community, bio_a, bio_b, n=21):
     return results
 
 
+def ratio_range(community, bio_a, bio_b, min_total=1e-4, steps=101):
+    """Feasible biomass-ratio interval for a two-member community.
+
+    ratio = bio_a / (bio_a + bio_b). For each ratio, constrain
+    bio_a = r/(1-r) * bio_b and test whether the community can grow at all.
+    This is a feasibility scan (not a MILP), which is sufficient for reporting
+    whether an observed ratio such as 40:60 lies inside the feasible set.
+    """
+    rows = []
+    feasible = []
+    for i in range(steps):
+        r = i / (steps - 1)
+        with community as ctx:
+            a = ctx.reactions.get_by_id(bio_a)
+            b = ctx.reactions.get_by_id(bio_b)
+            if r <= 0:
+                a.lower_bound = a.upper_bound = 0.0
+            elif r >= 1:
+                b.lower_bound = b.upper_bound = 0.0
+            else:
+                # bio_a - r/(1-r) * bio_b = 0
+                expr = a.flux_expression - (r / (1.0 - r)) * b.flux_expression
+                ctx.add_cons_vars(ctx.problem.Constraint(expr, lb=0.0, ub=0.0))
+            sol = ctx.optimize()
+            total = (sol.fluxes.get(bio_a, 0.0) + sol.fluxes.get(bio_b, 0.0)
+                     if sol.status == "optimal" else None)
+        ok = sol.status == "optimal" and total is not None and total >= min_total
+        rows.append({"ratio": round(r, 3), "status": sol.status,
+                     "total": round(float(total), 6) if total is not None else None,
+                     "feasible": bool(ok)})
+        if ok:
+            feasible.append(r)
+    return {
+        "min": round(min(feasible), 3) if feasible else None,
+        "max": round(max(feasible), 3) if feasible else None,
+        "n_feasible": len(feasible),
+        "rows": rows,
+    }
+
+
 def ratio_sweep(community, bio_fixed, bio_variable, fixed_value,
                 ratios=("0.1", "0.25", "0.5", "1", "2", "4", "10")):
     """固定一菌生长率，扫两菌比例（= 可变菌/固定菌），看哪些比例群落可行。
