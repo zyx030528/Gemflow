@@ -38,7 +38,12 @@ for RUN in "$RUNS"/*; do
     FAA="$RUN/eggnog/input.faa"
   elif [ -s "$RUN/genome.fna" ]; then
     FAA="$RUN/genome.fna"
-    ITYPE="genome"
+    # gemflow may copy a protein .faa input to genome.fna; detect that.
+    if head -2 "$FAA" | tail -1 | grep -qE '^[ACGTNacgtn]+$'; then
+      ITYPE="genome"
+    else
+      ITYPE="proteins"
+    fi
   else
     echo "[skip] $ID: no genome.faa / annotation_input.faa / genome.fna"
     continue
