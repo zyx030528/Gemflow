@@ -1151,6 +1151,46 @@ def _auto_watch(run_id: str) -> None:
         time.sleep(30)
 
 
+def pipeline_run(genome: str, domain_hint: str = "", profile: str = "",
+                 bitscore: int = 200, pathways: str = "all",
+                 medium: str = "auto", threads: int = 0,
+                 run_id: str = "", auto_promote: bool = False,
+                 analyze: bool = True, memote: bool = False,
+                 poll: float = 15.0) -> dict:
+    """One-line foreground pipeline: init -> configure -> start -> wait -> analyze.
+
+    No questions and no interactive pauses. Use this when the user wants a
+    gapseq-style command instead of the step-by-step run/resume workflow.
+    """
+    init = init_run(genome, domain_hint, run_id)
+    rid = init["run_id"]
+    domain = domain_hint or init.get("domain") or "auto"
+    prof = profile or init.get("suggested_profile") or ""
+    configure_run(rid, domain=domain, bitscore=bitscore, pathways=pathways,
+                  medium=medium, threads=threads, profile=prof,
+                  auto_promote=auto_promote, interactive=False)
+    start_run(rid)
+    while True:
+        st = status_run(rid)
+        if st.get("failed_stages"):
+            raise RuntimeError(f"gapseq failed: {st['failed_stages']}; see {st.get('log')}")
+        if st.get("model") or (st.get("stages") or {}).get("fill") == "done":
+            break
+        time.sleep(max(1.0, float(poll)))
+    result = {"run_id": rid, "model": str(_run_dir(rid) / "model.xml"),
+              "status": "done", "stages": status_run(rid).get("stages")}
+    if analyze:
+        result["analysis"] = analyze_run(rid)
+    if memote:
+        try:
+            import gemflow_memote
+            result["memote"] = gemflow_memote.run_memote(rid)
+        except Exception as exc:
+            result["memote_error"] = f"{type(exc).__name__}: {exc}"
+    result["report"] = report_run(rid)
+    return result
+
+
 def auto_run(genome: str, domain_hint: str = "", profile: str = "",
              bitscore: int = 200, pathways: str = "all", medium: str = "auto",
              threads: int = 16, auto_promote: bool = False,

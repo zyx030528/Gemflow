@@ -22,6 +22,8 @@ def build_parser():
     epilog = """\
 Quick start
 -----------
+  gemflow pipeline GCF_000009045.1 --domain-hint Bacteria \
+    --profile heterotroph_glucose --threads 16 --memote
   gemflow run GCF_000009045.1 --domain-hint Bacteria
   gemflow init GCF_000009045.1 --domain-hint Bacteria
   gemflow configure RUN_ID --domain Bacteria --profile heterotroph_glucose
@@ -398,6 +400,30 @@ Examples:
             a.run_id, a.manual, a.medium, a.model))
 
     s.set_defaults(func=_compare)
+
+    s = sub.add_parser("pipeline", help="one-line foreground: init -> gapseq -> analyze")
+    s.add_argument("genome")
+    s.add_argument("--run-id", default="")
+    s.add_argument("--domain-hint", default="")
+    s.add_argument("--profile", default="")
+    s.add_argument("--bitscore", type=int, default=200)
+    s.add_argument("--pathways", default="all")
+    s.add_argument("--medium", default="auto")
+    s.add_argument("--threads", type=int, default=0)
+    s.add_argument("--auto-promote", action="store_true")
+    s.add_argument("--no-analyze", action="store_true")
+    s.add_argument("--memote", action="store_true")
+    s.add_argument("--poll", type=float, default=15.0)
+
+    def _pipeline(a):
+        return _json(w.pipeline_run(
+            a.genome, domain_hint=a.domain_hint, profile=a.profile,
+            bitscore=a.bitscore, pathways=a.pathways, medium=a.medium,
+            threads=a.threads, run_id=a.run_id,
+            auto_promote=a.auto_promote, analyze=not a.no_analyze,
+            memote=a.memote, poll=a.poll))
+
+    s.set_defaults(func=_pipeline)
 
     s = sub.add_parser("auto", help="one-call: init -> configure -> start -> analyze")
     s.add_argument("genome")
