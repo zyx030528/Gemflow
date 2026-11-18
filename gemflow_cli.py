@@ -235,16 +235,25 @@ Examples:
     s.add_argument("--medium", default="", help='JSON, e.g. \'{"cpd00027":[-10,0]}\'')
     s.add_argument("--community-id", default="")
     s.add_argument("--fixed-value", type=float, default=0.05)
+    s.add_argument("--engine", choices=["native", "micom"], default="native",
+                   help="native shared-lumen FBA or MICOM static community FBA")
+    s.add_argument("--fraction", type=float, default=None,
+                   help="MICOM cooperative tradeoff fraction (optional)")
 
     def _community(a):
         if a.config:
-            return _json(comm.simulate_config(a.config, fixed_value=a.fixed_value))
+            return _json(comm.simulate_config(
+                a.config, fixed_value=a.fixed_value,
+                engine=a.engine, fraction=a.fraction))
         if a.model_paths:
             return _json(comm.simulate_models(
                 a.model_paths, a.tags,
                 json.loads(a.medium) if a.medium else None,
-                community_id=a.community_id, fixed_value=a.fixed_value))
+                community_id=a.community_id, fixed_value=a.fixed_value,
+                engine=a.engine, fraction=a.fraction))
         if a.run_ids:
+            if a.engine == "micom":
+                raise ValueError("micom engine currently needs --config or --model-paths")
             return _json(comm.simulate(
                 a.run_ids, a.tags,
                 json.loads(a.medium) if a.medium else None,
@@ -252,6 +261,20 @@ Examples:
         raise ValueError("provide --config, --run-ids or --model-paths")
 
     s.set_defaults(func=_community)
+
+    s = sub.add_parser("dfba", help="dynamic FBA for a consortium config")
+    s.add_argument("--config", required=True)
+    s.add_argument("--time", type=float, default=24.0)
+    s.add_argument("--dt", type=float, default=1.0)
+    s.add_argument("--substrates", default="",
+                   help='JSON, e.g. \'{"cpd00027":10}\' (initial amounts)')
+
+    def _dfba(a):
+        return _json(comm.dfba_config(
+            a.config, total_time=a.time, dt=a.dt,
+            substrates=json.loads(a.substrates) if a.substrates else None))
+
+    s.set_defaults(func=_dfba)
 
     s = sub.add_parser("report", help="write report.md")
     s.add_argument("run_id")
@@ -335,6 +358,17 @@ Examples:
             a.run_id, a.dataset, a.kind, a.model))
 
     s.set_defaults(func=_review)
+
+    s = sub.add_parser("memote", help="run official MEMOTE after fill and store JSON/HTML")
+    s.add_argument("run_id")
+    s.add_argument("--model", default="")
+    s.add_argument("--timeout", type=int, default=900)
+
+    def _memote(a):
+        import gemflow_memote
+        return _json(gemflow_memote.run_memote(a.run_id, a.model, a.timeout))
+
+    s.set_defaults(func=_memote)
 
     s = sub.add_parser("optimize-corrections",
                        help="greedy minimal reaction edits to improve auxotrophy accuracy")

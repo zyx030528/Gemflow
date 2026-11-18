@@ -20,6 +20,7 @@ from gemflow.community.community import (
     LUMEN, add_lumen_medium, build_community, crossfeed, growth, set_objective,
 )
 from gemflow.community.ratio import ratio_range, ratio_sweep, tradeoff
+from gemflow.community.dfba import dfba
 
 
 def _biomass_reaction(model) -> str:
@@ -472,8 +473,14 @@ def simulate(run_ids: list[str], tags: list[str] | None = None,
 
 def simulate_models(model_paths: list[str], tags: list[str] | None = None,
                     medium: dict | None = None, community_id: str = "",
-                    fixed_value: float = 0.05) -> dict:
+                    fixed_value: float = 0.05, engine: str = "native",
+                    abundances: list[float] | None = None,
+                    fraction: float | None = None) -> dict:
     """Build from bare SBML models + FBA + crossfeed + ratio/tradeoff."""
+    if engine == "micom":
+        from gemflow.community import micom_backend
+        return micom_backend.simulate(model_paths, tags, abundances, medium,
+                                      fraction=fraction)
     built = build_from_models(model_paths, tags, medium, community_id=community_id)
     return _simulate_built(built, fixed_value)
 
@@ -517,7 +524,11 @@ def load_community_config(path: str) -> dict:
             mp = (p.parent / mp).resolve()
         if not mp.exists():
             raise ValueError(f"member model not found: {mp}")
-        out_members.append({"tag": str(tag), "model": str(mp)})
+        out_members.append({
+            "tag": str(tag),
+            "model": str(mp),
+            "abundance": float(m.get("abundance", 1.0)) if isinstance(m, dict) else 1.0,
+        })
 
     medium_cfg = cfg.get("medium")
     medium = None
@@ -564,11 +575,21 @@ def build_config(path: str) -> dict:
                          cfg.get("policies"))
 
 
-def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
+def simulate_config(path: str, fixed_value: float = 0.05,
+                    engine: str = "native", fraction: float | None = None) -> dict:
     cfg = load_community_config(path)
     models, members, tags = _load_model_paths(cfg["model_paths"], cfg["tags"])
     medium = cfg["medium"] if cfg["medium"] is not None else _resolve_medium(
         cfg.get("medium_cfg"), models)
+    if engine == "micom":
+        from gemflow.community import micom_backend
+        abundances = [float(m.get("abundance", 1.0)) for m in cfg["members"]]
+        result = micom_backend.simulate(
+            cfg["model_paths"], cfg["tags"], abundances, medium,
+            fraction=fraction)
+        result["config"] = cfg["path"]
+        result["policies"] = cfg["policies"]
+        return result
     built = _build_loaded(models, members, tags, medium,
                           cfg["objective"], cfg["community_id"],
                           cfg.get("policies"))
@@ -578,3 +599,58 @@ def simulate_config(path: str, fixed_value: float = 0.05) -> dict:
     result["policies"] = cfg["policies"]
     result["policy_report"] = built["info"].get("policies")
     return result
+
+
+def dfba_config(path: str, total_time: float = 24.0, dt: float = 1.0,
+                substrates: dict | None = None) -> dict:
+    """Dynamic FBA for a consortium YAML using the native shared-lumen model.
+
+    MICOM is used for static community FBA; this is the Cobra/dFBA dynamic
+    counterpart. substrates maps cpd (or exchange id) -> initial amount.
+    """
+    cfg = load_community_config(path)
+    models, members, tags = _load_model_paths(cfg["model_paths"], cfg["tags"])
+    medium = cfg["medium"] if cfg["medium"] is not None else _resolve_medium(
+        cfg.get("medium_cfg"), models)
+    built = _build_loaded(models, members, tags, medium,
+                          cfg["objective"], cfg["community_id"],
+                          cfg.get("policies"))
+    community = built["community"]
+    bios = built["info"]["biomass"]
+
+    def _ex(cpd: str):
+        for rid in (f"EX_comm_{cpd}", f"EX_{cpd}_e0", f"EX_{cpd}"):
+            if rid in community.reactions:
+                return rid
+        return None
+
+    if substrates:
+        subs = {}
+        for key, amount in substrates.items():
+            rid = key if key in community.reactions else _ex(str(key))
+            if rid:
+                subs[rid] = float(amount)
+    else:
+        subs = {}
+        for cpd, bounds in (medium or {}).items():
+            lb = float(bounds[0]) if isinstance(bounds, (list, tuple)) else float(bounds)
+            rid = _ex(str(cpd))
+            if rid and lb < 0:
+                subs[rid] = abs(lb)
+
+    series = dfba(community, bios, subs, float(total_time), float(dt))
+    out = {
+        "community_id": built["community_id"],
+        "engine": "cobra-dfba",
+        "config": cfg["path"],
+        "biomass": bios,
+        "substrates": subs,
+        "total_time": total_time,
+        "dt": dt,
+        "series": series,
+        "path": built["path"],
+    }
+    (Path(built["path"]) / "dfba.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=2, default=str),
+        encoding="utf-8")
+    return out

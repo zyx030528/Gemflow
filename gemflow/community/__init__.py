@@ -10,11 +10,12 @@ from .community import (
     LUMEN, prefix_species, build_community, add_lumen_medium,
     set_objective, growth, crossfeed,
 )
-from .ratio import tradeoff, ratio_sweep
+from .ratio import tradeoff, ratio_range, ratio_sweep
 from .dfba import dfba
+from . import micom_backend
 
 __all__ = [
     "LUMEN", "prefix_species", "build_community", "add_lumen_medium",
     "set_objective", "growth", "crossfeed",
-    "tradeoff", "ratio_sweep", "dfba",
+    "tradeoff", "ratio_sweep", "ratio_range", "dfba", "micom_backend",
 ]

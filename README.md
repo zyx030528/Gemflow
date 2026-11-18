@@ -332,6 +332,30 @@ profile's glucose-only medium. The profile is still used for the substrate
 panel, thermo pair, and expected phenotypes. This is why O2 can come from the
 prediction rather than a manual `curate` call.
 
+### MEMOTE after fill
+
+```bash
+pip install -e '.[memote]'
+gemflow memote RUN_ID
+```
+
+Writes `analysis/memote.html`, `analysis/memote.json` and `analysis/memote.log`.
+It wraps the official MEMOTE test suite; it does not reimplement the tests.
+
+### Static MICOM and dynamic dFBA
+
+```bash
+# static community FBA via MICOM (optional)
+pip install -e '.[community]'
+gemflow community --config consortium.yaml --engine micom
+
+# dynamic FBA via Cobra/shared-lumen model
+gemflow dfba --config consortium.yaml --time 24 --dt 1
+```
+
+`--engine native` (default) uses the shared-lumen model; `micom` uses MICOM's
+community model. `dfba` writes `dfba.json` with the time series.
+
 ### Accuracy validation
 
 ```bash

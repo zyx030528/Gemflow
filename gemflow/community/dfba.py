@@ -22,29 +22,40 @@ def dfba(community, biomass_ids, substrates, total_time, dt):
     remaining = dict(substrates)
     series = []
 
-    for i in range(steps):
-        t = i * dt
-        # 每步可摄取通量上界 = 剩余量 / dt（负值 = 摄取方向）
-        for rid, amt in remaining.items():
-            r = community.reactions.get_by_id(rid)
-            if r is not None:
-                r.lower_bound = -amt / dt
+    # 保存底物交换反应的原始下界，跑完恢复，避免污染后续分析（真实 bug）。
+    saved = {}
+    for rid in remaining:
+        r = community.reactions.get_by_id(rid)
+        if r is not None:
+            saved[rid] = r.lower_bound
 
-        sol = community.optimize()
-        if sol.status != "optimal":
+    try:
+        for i in range(steps):
+            t = i * dt
+            # 每步可摄取通量上界 = 剩余量 / dt（负值 = 摄取方向）
+            for rid, amt in remaining.items():
+                r = community.reactions.get_by_id(rid)
+                if r is not None:
+                    r.lower_bound = -amt / dt
+
+            sol = community.optimize()
+            if sol.status != "optimal":
+                series.append({"t": t, "status": sol.status,
+                               "biomass": dict(biomass), "substrate": dict(remaining)})
+                break
+
+            rates = {b: sol.fluxes.get(b, 0.0) for b in biomass_ids}
+            for b in biomass_ids:
+                biomass[b] *= math.exp(rates[b] * dt)
+            for rid, amt in list(remaining.items()):
+                up = sol.fluxes.get(rid, 0.0)  # 负值 = 摄取
+                remaining[rid] = max(0.0, amt + up * dt)
+
             series.append({"t": t, "status": sol.status,
-                           "biomass": dict(biomass), "substrate": dict(remaining)})
-            break
-
-        rates = {b: sol.fluxes.get(b, 0.0) for b in biomass_ids}
-        for b in biomass_ids:
-            biomass[b] *= math.exp(rates[b] * dt)
-        for rid, amt in list(remaining.items()):
-            up = sol.fluxes.get(rid, 0.0)  # 负值 = 摄取
-            remaining[rid] = max(0.0, amt + up * dt)
-
-        series.append({"t": t, "status": sol.status,
-                       "biomass": dict(biomass),
-                       "growth_rates": rates,
-                       "substrate": dict(remaining)})
+                           "biomass": dict(biomass),
+                           "growth_rates": rates,
+                           "substrate": dict(remaining)})
+    finally:
+        for rid, lb in saved.items():
+            community.reactions.get_by_id(rid).lower_bound = lb
     return series
