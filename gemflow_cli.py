@@ -361,6 +361,19 @@ Examples:
 
     s.set_defaults(func=_review)
 
+    s = sub.add_parser("calibrate", help="rescale biomass so mu matches a measured growth rate")
+    s.add_argument("run_id")
+    s.add_argument("--mu", type=float, required=True, help="measured growth rate (1/h)")
+    s.add_argument("--model", default="")
+    s.add_argument("--medium", default="")
+
+    def _calibrate(a):
+        import gemflow_calibrate
+        return _json(gemflow_calibrate.calibrate(
+            a.run_id, a.mu, a.model, a.medium))
+
+    s.set_defaults(func=_calibrate)
+
     s = sub.add_parser("memote", help="run official MEMOTE after fill and store JSON/HTML")
     s.add_argument("run_id")
     s.add_argument("--model", default="")
