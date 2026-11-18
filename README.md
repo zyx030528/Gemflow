@@ -5,6 +5,7 @@ A server-deployable agent skill + CLI. No web app required.
 
 完整中文使用指南：[docs/user_guide_zh.md](docs/user_guide_zh.md)
 MCP 接入说明：[docs/MCP.md](docs/MCP.md)
+官方工具集成清单：[docs/OFFICIAL_INTEGRATIONS.md](docs/OFFICIAL_INTEGRATIONS.md)
 
 This repository packages the gemflow workflow as:
 
