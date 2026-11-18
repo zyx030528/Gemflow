@@ -98,20 +98,30 @@ def run_memote(run_id: str, model_path: str = "", timeout: int = 900) -> dict:
     raw = None
     # Prefer the official Python API when installed.
     try:
-        from memote.suite.api import test_model
-        model = cobra.io.read_sbml_model(str(path))
-        code, raw = test_model(model, results=True)
+        from memote.suite.api import test_model, validate_model
+        model, sbml_version, notifications = validate_model(str(path))
+        code, raw = test_model(model, sbml_version=sbml_version, results=True)
         result["returncode"] = code
         result["method"] = "memote.suite.api.test_model"
+        result["notifications"] = notifications
         summary = _summarize(raw)
         result["summary"] = summary["counts"]
         result["failed_tests"] = summary["failed_tests"]
-        score = getattr(raw, "total_score", None)
-        if score is None and isinstance(raw, dict):
-            score = raw.get("total_score") or raw.get("score")
-        if score is None:
-            score = getattr(raw, "score", None)
-        result["score"] = float(score) if score is not None else None
+        # test_model() does not compute the weighted score; the report class does.
+        try:
+            from memote.suite.reporting import ReportConfiguration, SnapshotReport
+            report = SnapshotReport(
+                result=raw, configuration=ReportConfiguration.load())
+            report.compute_score()
+            result["score"] = float(raw["score"]["total_score"])
+        except Exception:
+            score = getattr(raw, "total_score", None)
+            if score is None and isinstance(raw, dict):
+                score = raw.get("total_score")
+            if score is None and isinstance(raw, dict):
+                score = (raw.get("score") or {}).get("total_score") \
+                    if isinstance(raw.get("score"), dict) else None
+            result["score"] = float(score) if score is not None else None
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
 
