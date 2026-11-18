@@ -25,6 +25,51 @@ def _model_path(run_id: str, override: str = "") -> Path:
     return curated[-1] if curated else d / "model.xml"
 
 
+def _summarize(res) -> dict:
+    """Reduce memote's nested result to a terminal-friendly summary."""
+    tests = {}
+    if isinstance(res, dict):
+        candidate = res.get("tests")
+        if isinstance(candidate, dict):
+            tests = candidate
+        else:
+            tests = {k: v for k, v in res.items() if str(k).startswith("test_")}
+    elif hasattr(res, "tests"):
+        tests = res.tests
+
+    summary = {"passed": 0, "failed": 0, "skipped": 0, "errored": 0, "other": 0}
+    failed = []
+    for name, item in tests.items():
+        status = None
+        metric = None
+        message = ""
+        title = name
+        if isinstance(item, dict):
+            title = item.get("title") or name
+            metric = item.get("metric")
+            message = str(item.get("message") or "")
+            raw = item.get("result")
+            if isinstance(raw, dict):
+                vals = [str(v).lower() for v in raw.values()]
+                status = ("failed" if "failed" in vals else
+                          "errored" if "errored" in vals else
+                          "skipped" if "skipped" in vals else
+                          "passed" if "passed" in vals else "other")
+            else:
+                status = str(raw or "other").lower()
+        else:
+            status = str(item).lower()
+        status = status if status in summary else "other"
+        summary[status] += 1
+        if status == "failed":
+            failed.append({
+                "name": name, "title": title, "metric": metric,
+                "message": message[:220],
+            })
+    return {"counts": summary, "failed_tests": failed,
+            "n_tests": sum(summary.values())}
+
+
 def run_memote(run_id: str, model_path: str = "", timeout: int = 900) -> dict:
     path = _model_path(run_id, model_path)
     if not path.exists():
@@ -33,6 +78,7 @@ def run_memote(run_id: str, model_path: str = "", timeout: int = 900) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     html = outdir / "memote.html"
     result_json = outdir / "memote.json"
+    raw_json = outdir / "memote_raw.json"
     log = outdir / "memote.log"
 
     result = {
@@ -40,30 +86,32 @@ def run_memote(run_id: str, model_path: str = "", timeout: int = 900) -> dict:
         "model": str(path),
         "html": str(html),
         "json": str(result_json),
+        "raw_json": str(raw_json),
         "score": None,
         "returncode": None,
         "method": "",
         "error": "",
+        "summary": None,
+        "failed_tests": [],
     }
 
+    raw = None
     # Prefer the official Python API when installed.
     try:
         from memote.suite.api import test_model
         model = cobra.io.read_sbml_model(str(path))
-        code, res = test_model(model, results=True)
+        code, raw = test_model(model, results=True)
         result["returncode"] = code
         result["method"] = "memote.suite.api.test_model"
-        # The API result is nested; keep the full object for provenance.
-        try:
-            result["result"] = res
-            score = getattr(res, "total_score", None)
-            if score is None and isinstance(res, dict):
-                score = res.get("total_score") or res.get("score")
-            if score is None:
-                score = getattr(res, "score", None)
-            result["score"] = float(score) if score is not None else None
-        except Exception:
-            pass
+        summary = _summarize(raw)
+        result["summary"] = summary["counts"]
+        result["failed_tests"] = summary["failed_tests"]
+        score = getattr(raw, "total_score", None)
+        if score is None and isinstance(raw, dict):
+            score = raw.get("total_score") or raw.get("score")
+        if score is None:
+            score = getattr(raw, "score", None)
+        result["score"] = float(score) if score is not None else None
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
 
@@ -85,6 +133,9 @@ def run_memote(run_id: str, model_path: str = "", timeout: int = 900) -> dict:
     elif not result["error"]:
         result["error"] = "memote not installed (pip install memote)"
 
+    if raw is not None:
+        raw_json.write_text(json.dumps(raw, ensure_ascii=False, indent=2,
+                                       default=str), encoding="utf-8")
     result_json.write_text(json.dumps(result, ensure_ascii=False, indent=2,
                                       default=str), encoding="utf-8")
     result["log"] = str(log)
