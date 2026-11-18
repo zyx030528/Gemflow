@@ -1,5 +1,25 @@
 # gemflow MCP 接入指南
 
+## 0. 官方优先原则（重要）
+
+做工具集成时，先查官方是否提供 MCP；**有官方 MCP 就直接接，没有官方 MCP 就用官方 CLI/API，不要自己重写算法**。
+
+截至 2026-11-18，与本项目相关的官方 MCP 情况：
+
+| 工具 | 官方 MCP | 官方推荐接入方式 |
+|---|---|---|
+| **InterPro** | **有** | EMBL-EBI 托管：`https://www.ebi.ac.uk/interpro/mcp` |
+| gapseq | 没有 | 官方 CLI：`gapseq`；文档：<https://gapseq.readthedocs.io/> |
+| ModelSEED / KBase | 没有 | 官方 KBase/ModelSEED API 或 SDK |
+| eggNOG | 没有 | 官方 CLI：`emapper.py`；<https://github.com/eggnogdb/eggnog-mapper> |
+| BacDive | 没有 | 官方网站/API；第三方 MCP 不是官方 |
+| GTDB | 没有 | 官方 GTDB-Tk / 数据下载 |
+
+官方 InterPro MCP 文档：<https://ebi-pf-team.github.io/interpro-mcp/index.html>  
+官方 MCP 规范：<https://modelcontextprotocol.io>
+
+> `gemflow_mcp_server.py` **不是官方 MCP**，而是一个**薄适配器**：当本地 LLM Host 只能通过 MCP 调用工具、又不能直接执行 CLI 时，才用它把官方 CLI/API 暴露出来。它不重新实现 gapseq/ModelSEED/eggNOG 的算法。
+
 ## 1. 这是什么
 
 `gemflow_mcp_server.py` 把 gemflow 的确定性命令封装成 MCP tools/resources，供**本地大模型宿主**调用。
@@ -8,10 +28,10 @@
 LLM Host（Cline / Claude Desktop / Continue / Open WebUI / mcp-client）
         │  MCP (stdio 或 streamable-http)
         ▼
-gemflow MCP Server
+gemflow adapter（可选，不是官方）
         │  Python API
         ▼
-gemflow CLI / gapseq / Cobra / validation / community
+官方 gapseq / eggNOG-mapper / InterPro MCP / Cobra
 ```
 
 Skill（`SKILL.md`）负责“怎么做”的说明；MCP 负责“能调用什么工具”。
@@ -86,7 +106,36 @@ mcpo --port 8000 -- python /home/zhangyuxiang/gemflow-skill/gemflow_mcp_server.p
 然后在 Open WebUI 里把 `http://127.0.0.1:8000` 配成工具服务。  
 模型仍然走本地 Ollama；MCP 只是工具层。
 
-### 4.3 自己的 Python Agent
+### 4.3 官方 InterPro MCP（直接接）
+
+InterPro 有 EMBL-EBI 官方 MCP，不需要自己写：
+
+```json
+{
+  "mcpServers": {
+    "interpro": {
+      "type": "streamable-http",
+      "url": "https://www.ebi.ac.uk/interpro/mcp"
+    }
+  }
+}
+```
+
+官方文档：<https://ebi-pf-team.github.io/interpro-mcp/index.html>
+
+### 4.4 官方 CLI（gapseq / eggNOG）
+
+这两个没有官方 MCP，按官方用法直接跑 CLI：
+
+```bash
+gapseq find ...
+emapper.py -m diamond --itype proteins ...
+```
+
+如果本地 LLM Host 有终端工具，就让 Host 调终端；  
+如果没有终端工具、只能 MCP，才使用本仓库的 `gemflow_mcp_server.py` 适配器。
+
+### 4.5 自己的 Python Agent
 
 ```python
 from mcp import ClientSession
@@ -149,7 +198,16 @@ gemflow://runs
 2. 或者把 ModelSEED 的 Python 包封装成独立 MCP server；
 3. 不建议把 ModelSEED 网页抓取硬塞进 MCP。
 
-### 可参考的现有 GEM MCP
+### eggNOG / BacDive / GTDB
+
+- **eggNOG**：没有官方 MCP；官方用法是 `emapper.py` CLI。  
+  第三方 `ZengZichao/eggNOG-MCP` 明确标注 **unofficial**：  
+  <https://github.com/ZengZichao/eggNOG-MCP>
+- **BacDive**：没有官方 MCP；第三方 `ZengZichao/BacDive-MCP` 明确标注 **unofficial**：  
+  <https://github.com/ZengZichao/BacDive-MCP>
+- **GTDB**：没有官方 MCP；使用官方 GTDB-Tk / 数据下载。
+
+### 可参考的现有 GEM MCP（非官方）
 
 - **gem-mcp**：stateful COBRApy MCP，工具包括 `load_model`、`run_fba`、`knockout_gene`、`get_flux_distribution` 等。  
   <https://github.com/praneeshlabs/gem-mcp>
@@ -165,17 +223,25 @@ gemflow：gapseq 重建 / 注释 / 校正 / validation / community
 
 两者可以并列接入同一个 LLM Host，不冲突。
 
-## 7. 推荐接入方式
+## 7. 推荐接入方式（官方优先）
 
 ```text
 本地 LLM Host
-├── gemflow MCP（重建、校正、validation、community）
-├── gem-mcp（可选：交互式 FBA/敲除）
-└── eggNOG MCP（可选：注释查询）
+├── InterPro 官方 MCP（直接 HTTP）
+├── gapseq 官方 CLI（Host 终端）
+├── eggNOG-mapper 官方 CLI（Host 终端）
+├── ModelSEED / KBase 官方 API
+└── 可选：gem-mcp（FBA/敲除，非官方）
 ```
 
-先只接 gemflow，确认工具列表和一次 `gemflow_list_runs` 调用；  
-再加 `gem-mcp`，避免工具太多导致模型选错。
+只有在 Host **没有终端工具、只能通过 MCP 调用**时，才加：
+
+```text
+gemflow_mcp_server.py（薄适配器，非官方）
+```
+
+先接官方 InterPro MCP 和官方 CLI，确认模型能正确调用；  
+不要一上来把所有第三方 MCP 都塞进去。
 
 ## 8. 安全边界
 
