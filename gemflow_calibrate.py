@@ -2,10 +2,14 @@
 # -*- coding: utf-8 -*-
 """Growth-rate calibration: rescale biomass so mu_pred == measured mu.
 
-Same principle as iML1515-style normalization: the biomass reaction's
-precursor coefficients are scaled by mu_pred / mu_target so that the model's
-predicted growth rate matches the experimentally measured one, without
-touching reaction directionality or the gene set.
+A common normalization used when comparing draft GEMs to measured growth:
+the biomass reaction's precursor coefficients are scaled by
+mu_pred / mu_target so that the model's predicted growth rate matches the
+experiment, without touching reaction directionality or the gene set.
+
+Caveat: this is a unit-normalization heuristic. It preserves the relative
+precursor composition but changes the absolute biomass "cost"; for mechanism
+use measured biomass composition, GAM/NGAM and uptake rates instead.
 """
 from __future__ import annotations
 
@@ -46,19 +50,21 @@ def calibrate(run_id: str, mu_target: float, model_path: str = "",
     if medium.exists():
         apply_medium_csv(m, str(medium))
 
+    bio = _pick_biomass(m)
     sol = m.optimize()
     if sol.status != "optimal":
         raise ValueError(f"base model infeasible on medium: {sol.status}")
-    mu_pred = float(sol.objective_value)
+    mu_pred = float(sol.fluxes[bio.id])
 
-    bio = _pick_biomass(m)
+    # To lower mu, each unit of biomass must consume proportionally more
+    # precursors: scale coefficients by mu_pred / mu_target (k > 1 slows it).
     factor = mu_pred / mu_target
     coeffs = dict(bio.metabolites)
     bio.subtract_metabolites(coeffs)
-    bio.add_metabolites({met: coef / factor for met, coef in coeffs.items()})
+    bio.add_metabolites({met: coef * factor for met, coef in coeffs.items()})
 
     sol2 = m.optimize()
-    mu_new = float(sol2.objective_value) if sol2.status == "optimal" else None
+    mu_new = float(sol2.fluxes[bio.id]) if sol2.status == "optimal" else None
 
     out_path = d / f"model_calibrated_{mu_target}.xml"
     cobra.io.write_sbml_model(m, str(out_path))
