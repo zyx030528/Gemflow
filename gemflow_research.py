@@ -322,7 +322,8 @@ def _accession_for_run(run_id: str) -> str:
 def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,substrate,essential",
              max_per_query: int = 10, max_papers: int = 15,
              include_secretion: bool = False, verbose: bool = False,
-             temperature: float = 0.0, repeats: int = 1) -> dict:
+             temperature: float = 0.0, repeats: int = 1,
+             replace: bool = False) -> dict:
     d = w._run_dir(run_id)
     if not species:
         accession = _accession_for_run(run_id)
@@ -408,6 +409,25 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
                                       temperature=eff_temperature,
                                       repeats=repeats)
     errors += llm_errors
+
+    if not replace:
+        try:
+            old = json.loads(_facts_path(run_id).read_text(encoding="utf-8"))
+        except Exception:
+            old = {}
+        old_facts = old.get("facts") or []
+        if old_facts:
+            def _key(f):
+                return (f.get("phenotype"), f.get("target"),
+                        f.get("statement"), f.get("pmid"), f.get("source"))
+            merged = {_key(f): f for f in old_facts}
+            for f in facts:
+                merged.setdefault(_key(f), f)
+            facts = list(merged.values())
+            wanted = sorted(set((old.get("phenotypes") or []) + wanted))
+            if verbose:
+                print(f"[research] merged with previous run: "
+                      f"{len(facts)} facts total", flush=True)
 
     def _cls(f) -> str:
         c = str(f.get("condition_class") or "").lower()

@@ -195,6 +195,23 @@ def test_repeats_auto_temperature(tmp_path, monkeypatch):
     assert r["temperature"] == 0.3
 
 
+def test_research_merges_previous_facts(tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    monkeypatch.setattr(gr, "eupmc_search",
+                        lambda q, page_size=10: FAKE_PAPERS)
+    state = {"facts": FAKE_FACTS["facts"]}
+    monkeypatch.setattr(gr, "_llm_json", lambda m, **kw: state)
+    gr.research("r9", "X strain", phenotypes="auxotrophy")
+    state["facts"] = [{"phenotype": "substrate", "target": "glucose",
+                       "statement": "grows", "pmid": "123",
+                       "quote": "grows on glucose", "source": "paper"}]
+    gr.research("r9", "X strain", phenotypes="substrate")
+    rec = json.loads((tmp_path / "r9" / "literature_facts.json").read_text(
+        encoding="utf-8"))
+    assert len(rec["facts"]) == 2
+    assert set(rec["phenotypes"]) == {"auxotrophy", "substrate"}
+
+
 def test_ablation_layers(tmp_path, monkeypatch):
     from gemflow_ablation import ablation
     monkeypatch.setattr(w, "RUNS", tmp_path)
