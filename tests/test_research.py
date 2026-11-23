@@ -132,6 +132,35 @@ def test_apply_filters_mutant_and_expands_amino_acids(tmp_path, monkeypatch):
     assert "cpd00107\t0" in text
 
 
+def test_apply_substrate_and_essential(tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    d = tmp_path / "r6"
+    d.mkdir()
+    (d / "facts_verified.json").write_text(json.dumps({"facts": [
+        {"phenotype": "substrate", "target": "glucose",
+         "statement": "grows", "condition": "minimal medium",
+         "condition_class": "wild_type", "citation_status": "ok",
+         "pmid": "1", "source": "paper"},
+        {"phenotype": "substrate", "target": "acetate",
+         "statement": "no_growth", "condition": "minimal medium",
+         "condition_class": "wild_type", "citation_status": "ok",
+         "pmid": "2", "source": "paper"},
+        {"phenotype": "essential", "target": "ribA",
+         "statement": "essential", "condition": "minimal medium",
+         "condition_class": "wild_type", "citation_status": "ok",
+         "pmid": "3", "source": "paper"},
+    ]}), encoding="utf-8")
+    (d / "gene_map.tsv").write_text("b0001\tribA\n", encoding="utf-8")
+    monkeypatch.setattr(gr, "_nutrient_map", lambda run_id: {})
+    res = gr.apply_facts("r6")
+    assert res["applied_by_kind"]["substrate"] == 2
+    assert res["applied_by_kind"]["essential"] == 1
+    sub = (d / "expected_substrate.tsv").read_text(encoding="utf-8")
+    assert "cpd00027\t1" in sub and "cpd00029\t0" in sub
+    ess = (d / "expected_essential.tsv").read_text(encoding="utf-8")
+    assert "b0001\t1" in ess
+
+
 def test_ablation_layers(tmp_path, monkeypatch):
     from gemflow_ablation import ablation
     monkeypatch.setattr(w, "RUNS", tmp_path)

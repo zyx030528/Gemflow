@@ -161,11 +161,13 @@ def gemflow_verify_citations(run_id: str) -> dict:
     return _jsonable(gr.verify_citations(run_id))
 
 
-@mcp.tool(description="Import only verified auxotrophy facts into expected_auxotrophy.tsv.")
+@mcp.tool(description="Import verified facts into expected_*.tsv (auxotrophy/substrate/essential; strict excludes hypotheses).")
 @envelope
-def gemflow_apply_facts(run_id: str) -> dict:
+def gemflow_apply_facts(run_id: str, kinds: str = "auxotrophy,substrate,essential",
+                        gene_map: str = "", strict: bool = True) -> dict:
     import gemflow_research as gr
-    return _jsonable(gr.apply_facts(run_id))
+    return _jsonable(gr.apply_facts(run_id, kinds=kinds, gene_map=gene_map,
+                                    strict=strict))
 
 
 @mcp.tool(description="A/B/C three-layer ablation vs a gold TSV (gapseq -> curated -> LLM facts coverage; --curated-c gives C').")

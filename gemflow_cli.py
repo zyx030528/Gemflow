@@ -588,12 +588,19 @@ Examples:
 
     s.set_defaults(func=_verify_citations)
 
-    s = sub.add_parser("apply-facts", help="import only verified auxotrophy facts into expected_auxotrophy.tsv")
+    s = sub.add_parser("apply-facts", help="import verified facts into expected_*.tsv (auxotrophy/substrate/essential)")
     s.add_argument("run_id")
+    s.add_argument("--kinds", default="auxotrophy,substrate,essential")
+    s.add_argument("--gene-map", default="",
+                   help="TSV gene_id<TAB>name for essential facts")
+    s.add_argument("--include-hypotheses", action="store_true",
+                   help="also apply hypothesis_verified facts (default: no)")
 
     def _apply_facts(a):
         import gemflow_research as gr
-        return _json(gr.apply_facts(a.run_id))
+        return _json(gr.apply_facts(
+            a.run_id, kinds=a.kinds, gene_map=a.gene_map,
+            strict=not a.include_hypotheses))
 
     s.set_defaults(func=_apply_facts)
 

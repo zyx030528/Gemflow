@@ -522,7 +522,7 @@ def _nutrient_map(run_id: str) -> dict[str, str]:
 _MUTANT_HINTS = re.compile(
     r"delet|knockout|knock-out|mutant|mutation|engineer|overexpress|evolv|"
     r"co-?culture|riboswitch|synthetic|heterolog|Δ|delta|supplement|defici|"
-    r"strain\s+[A-Z0-9]", re.I)
+    r"introduc|strain\s+[A-Z0-9]", re.I)
 
 
 def _map_target(name: str, nutrient_map: dict[str, str]) -> list[str]:
@@ -533,15 +533,56 @@ def _map_target(name: str, nutrient_map: dict[str, str]) -> list[str]:
     return [cpd] if cpd else []
 
 
-def apply_facts(run_id: str, strict: bool = True) -> dict:
+def _substrate_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        from gemflow.core.medium import substrate_panel
+        for item in substrate_panel():
+            name = item["name"]
+            out[_name_key(name)] = item["cpd"]
+            out[name.lower()] = item["cpd"]
+            # alias without D-/L- prefix: "glucose" -> "D-Glucose"
+            bare = re.sub(r"^[dl]-", "", name, flags=re.I).strip().lower()
+            out[bare] = item["cpd"]
+            out[_name_key(bare)] = item["cpd"]
+    except Exception:
+        pass
+    return out
+
+
+def _gene_map(run_id: str, gene_map: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    d = w._run_dir(run_id)
+    path = Path(gene_map).expanduser() if gene_map else d / "gene_map.tsv"
+    if not path.exists():
+        return out
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            out[parts[1].strip().lower()] = parts[0].strip()
+    return out
+
+
+def apply_facts(run_id: str, strict: bool = True,
+                kinds: str = "auxotrophy,substrate,essential",
+                gene_map: str = "") -> dict:
     vpath = w._run_dir(run_id) / "facts_verified.json"
     if not vpath.exists():
         raise FileNotFoundError(f"{vpath}; run `gemflow verify-citations` first")
     out = json.loads(vpath.read_text(encoding="utf-8"))
+    wanted = [k.strip() for k in kinds.split(",") if k.strip()]
     nutrient_map = _nutrient_map(run_id)
-    rows: dict[str, int] = {}
-    conflicts: set[str] = set()
-    applied, skipped = [], []
+    substrate_map = _substrate_map()
+    gene_id_map = _gene_map(run_id, gene_map)
+
+    datasets: dict[str, dict[str, int]] = {
+        "auxotrophy": {}, "substrate": {}, "essential": {}}
+    conflicts: set[tuple] = set()
+    applied: list[dict] = []
+    skipped: list[dict] = []
 
     def skip(f, reason):
         skipped.append({**f, "skip_reason": reason})
@@ -553,12 +594,6 @@ def apply_facts(run_id: str, strict: bool = True) -> dict:
         if strict and f.get("derived") == "hypothesis_verified":
             skip(f, "hypothesis_only")
             continue
-        if f.get("phenotype") != "auxotrophy":
-            skip(f, "phenotype_not_applied")
-            continue
-        if f.get("statement") not in ("auxotroph", "prototroph"):
-            skip(f, "bad_statement")
-            continue
         cls = str(f.get("condition_class") or "").lower()
         cond = str(f.get("condition") or "")
         if cls and cls != "wild_type":
@@ -567,40 +602,90 @@ def apply_facts(run_id: str, strict: bool = True) -> dict:
         if not cls and _MUTANT_HINTS.search(cond):
             skip(f, "mutant_context_keywords")
             continue
-        targets = _map_target(str(f.get("target") or ""), nutrient_map)
-        if not targets:
-            skip(f, "unmapped_target")
+        pheno = f.get("phenotype")
+        if pheno not in wanted:
+            skip(f, "phenotype_not_requested")
             continue
-        if len(targets) > 1 and f.get("statement") == "auxotroph":
-            skip(f, "ambiguous_plural_auxotroph")
-            continue
-        expected = 1 if f.get("statement") == "auxotroph" else 0
-        for cpd in targets:
-            if cpd in rows and rows[cpd] != expected:
-                conflicts.add(cpd)
-            rows[cpd] = expected
-            applied.append({**f, "cpd": cpd, "expected": expected})
+        target = str(f.get("target") or "").strip()
+        statement = f.get("statement")
 
-    for cpd in conflicts:
-        rows.pop(cpd, None)
-        applied = [a for a in applied if a.get("cpd") != cpd]
-        skipped.append({"cpd": cpd, "skip_reason": "conflicting_wild_type_facts"})
+        if pheno == "auxotrophy":
+            if statement not in ("auxotroph", "prototroph"):
+                skip(f, "bad_statement")
+                continue
+            targets = _map_target(target, nutrient_map)
+            if not targets:
+                skip(f, "unmapped_target")
+                continue
+            if len(targets) > 1 and statement == "auxotroph":
+                skip(f, "ambiguous_plural_auxotroph")
+                continue
+            expected = 1 if statement == "auxotroph" else 0
+        elif pheno == "substrate":
+            if statement not in ("grows", "no_growth"):
+                skip(f, "bad_statement")
+                continue
+            cpd = (substrate_map.get(_name_key(target))
+                   or substrate_map.get(target.lower()))
+            targets = [cpd] if cpd else []
+            if not targets:
+                skip(f, "unmapped_target")
+                continue
+            expected = 1 if statement == "grows" else 0
+        elif pheno == "essential":
+            if statement not in ("essential", "nonessential"):
+                skip(f, "bad_statement")
+                continue
+            gid = gene_id_map.get(target.lower()) or gene_id_map.get(
+                _name_key(target))
+            targets = [gid] if gid else []
+            if not targets:
+                skip(f, "unmapped_target" if gene_id_map
+                     else "no_gene_map")
+                continue
+            expected = 1 if statement == "essential" else 0
+        else:
+            skip(f, "phenotype_not_applied")
+            continue
+
+        for key in targets:
+            table = datasets[pheno]
+            if key in table and table[key] != expected:
+                conflicts.add((pheno, key))
+            table[key] = expected
+            applied.append({**f, "condition": key, "expected": expected,
+                            "dataset_kind": pheno})
+
+    for pheno, key in conflicts:
+        datasets[pheno].pop(key, None)
+        applied = [a for a in applied
+                   if not (a.get("dataset_kind") == pheno
+                           and a.get("condition") == key)]
+        skipped.append({"condition": key, "dataset_kind": pheno,
+                        "skip_reason": "conflicting_wild_type_facts"})
 
     d = w._run_dir(run_id)
-    with (d / "expected_auxotrophy.tsv").open("w", encoding="utf-8") as fh:
-        fh.write("condition\texpected\n")
-        for cpd, exp in sorted(rows.items()):
-            fh.write(f"{cpd}\t{exp}\n")
+    files: dict[str, str] = {}
+    for pheno in wanted:
+        path = d / f"expected_{pheno}.tsv"
+        with path.open("w", encoding="utf-8") as fh:
+            fh.write("condition\texpected\n")
+            for key, exp in sorted(datasets[pheno].items()):
+                fh.write(f"{key}\t{exp}\n")
+        files[pheno] = str(path)
+
     reason_counts: dict[str, int] = {}
     for s in skipped:
         reason_counts[s["skip_reason"]] = reason_counts.get(s["skip_reason"], 0) + 1
+    per_kind = {k: sum(1 for a in applied if a.get("dataset_kind") == k)
+                for k in wanted}
     result = {
-        "run_id": run_id, "n_applied": len(applied), "n_skipped": len(skipped),
-        "skipped_by_reason": reason_counts,
-        "dataset": str(d / "expected_auxotrophy.tsv"),
-        "applied": applied, "skipped": skipped,
-        "next_step": f"gemflow validate {run_id} --kind auxotrophy "
-                     f"--dataset {d / 'expected_auxotrophy.tsv'}",
+        "run_id": run_id, "n_applied": len(applied),
+        "applied_by_kind": per_kind,
+        "n_skipped": len(skipped), "skipped_by_reason": reason_counts,
+        "datasets": files, "applied": applied, "skipped": skipped,
+        "next_step": "gemflow validate RUN_ID --kind <kind> --dataset "
+                     "<dataset path>",
     }
     (d / "facts_applied.json").write_text(json.dumps(
         result, ensure_ascii=False, indent=2), encoding="utf-8")

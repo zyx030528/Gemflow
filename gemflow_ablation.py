@@ -53,7 +53,9 @@ def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
     if facts_path.exists():
         rec = json.loads(facts_path.read_text(encoding="utf-8"))
         for f in rec.get("applied") or []:
-            cpd = f.get("cpd")
+            cpd = f.get("cpd") or (f.get("condition")
+                                   if f.get("dataset_kind") == "auxotrophy"
+                                   else None)
             if cpd:
                 facts[cpd] = f.get("expected")
 
