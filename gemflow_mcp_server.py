@@ -185,8 +185,11 @@ def gemflow_run(genome: str, domain_hint: str = "", profile: str = "",
             interpro=interpro, stop=stop, poll=poll))
     init = w.init_run(genome, domain_hint, run_id)
     rid = init["run_id"]
+    domain = domain_hint or init.get("domain") or "auto"
+    if str(domain).lower() not in ("bacteria", "archaea"):
+        raise ValueError("domain is required: Bacteria or Archaea")
     w.configure_run(
-        rid, domain=domain_hint or init.get("domain") or "auto",
+        rid, domain=str(domain).capitalize(),
         bitscore=bitscore, pathways="all", medium=medium, threads=threads,
         profile=profile or init.get("suggested_profile") or "",
         interactive=True)

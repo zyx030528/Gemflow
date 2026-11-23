@@ -1233,6 +1233,11 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
     init = init_run(genome, domain_hint, run_id)
     rid = init["run_id"]
     domain = domain_hint or init.get("domain") or "auto"
+    if str(domain).lower() not in ("bacteria", "archaea"):
+        raise ValueError(
+            "domain is required for a one-line run: pass -d Bacteria or "
+            "-d Archaea (gapseq needs a concrete domain)")
+    domain = str(domain).capitalize()
     prof = profile or init.get("suggested_profile") or ""
     configure_run(rid, domain=domain, bitscore=bitscore, pathways=pathways,
                   medium=medium, threads=threads, profile=prof,
