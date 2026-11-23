@@ -1191,14 +1191,20 @@ def pipeline_run(genome: str, domain_hint: str = "", profile: str = "",
     return result
 
 
+def _fail_msg(run_id: str, st: dict) -> str:
+    d = _run_dir(run_id)
+    name = st["failed_stages"][0]
+    tail = _tail(d / "logs" / f"{name}.log", 20)
+    return (f"gapseq failed: {st['failed_stages']}; "
+            f"log: {d / 'logs' / (name + '.log')}\n{tail}")
+
+
 def _wait_pause(run_id: str, expect: str, poll: float, verbose: int) -> dict:
     d = _run_dir(run_id)
     while True:
         st = status_run(run_id)
         if st.get("failed_stages"):
-            raise RuntimeError(
-                f"gapseq failed: {st['failed_stages']}; "
-                f"see {d / 'logs' / (st['failed_stages'][0] + '.log')}")
+            raise RuntimeError(_fail_msg(run_id, st))
         pause = _read_pause(d)
         if (d / f"stage_{expect}.done").exists() and pause == expect:
             return st
@@ -1271,7 +1277,7 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
         d = _run_dir(rid)
         stt = status_run(rid)
         if stt.get("failed_stages"):
-            raise RuntimeError(f"gapseq failed: {stt['failed_stages']}")
+            raise RuntimeError(_fail_msg(rid, stt))
         if (d / f"stage_{target}.done").exists():
             break
         if _read_pause(d):
@@ -1318,7 +1324,7 @@ def build_run(run_id: str, medium: str = "", memote: bool = False,
     while True:
         st = status_run(run_id)
         if st.get("failed_stages"):
-            raise RuntimeError(f"gapseq failed: {st['failed_stages']}")
+            raise RuntimeError(_fail_msg(run_id, st))
         if (d / "stage_fill.done").exists() and (d / "model.xml").exists():
             break
         pause = _read_pause(d)
