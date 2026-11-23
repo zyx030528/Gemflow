@@ -161,6 +161,40 @@ def test_apply_substrate_and_essential(tmp_path, monkeypatch):
     assert "b0001\t1" in ess
 
 
+def test_hypothesis_direction_gate(tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    d = tmp_path / "r7"
+    d.mkdir()
+    (d / "literature_facts.json").write_text(json.dumps({
+        "species": "X strain",
+        "facts": [{"phenotype": "auxotrophy", "target": "riboflavin",
+                   "statement": "auxotroph", "pmid": "", "quote": "",
+                   "source": "hypothesis"}]}), encoding="utf-8")
+    monkeypatch.setattr(gr, "eupmc_search", lambda q, page_size=3: [{
+        "pmid": "999", "title": "Riboflavin metabolism in X strain",
+        "year": "2021",
+        "abstract": "We studied riboflavin metabolism in X strain."}])
+    v = gr.verify_citations("r7")
+    assert v["n_verified"] == 0
+    assert v["n_direction_unverified"] == 1
+
+
+def test_repeats_auto_temperature(tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    monkeypatch.setattr(gr, "eupmc_search",
+                        lambda q, page_size=10: FAKE_PAPERS)
+    seen = {}
+
+    def fake_llm(messages, **kw):
+        seen.update(kw)
+        return FAKE_FACTS
+
+    monkeypatch.setattr(gr, "_llm_json", fake_llm)
+    r = gr.research("r8", "X strain", repeats=2, temperature=0.0)
+    assert seen.get("temperature") == 0.3
+    assert r["temperature"] == 0.3
+
+
 def test_ablation_layers(tmp_path, monkeypatch):
     from gemflow_ablation import ablation
     monkeypatch.setattr(w, "RUNS", tmp_path)

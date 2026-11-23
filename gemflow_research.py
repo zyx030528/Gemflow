@@ -399,7 +399,13 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
 
     if verbose:
         print("[research] calling LLM extraction", flush=True)
-    facts, llm_errors = extract_facts(papers, species, temperature=temperature,
+    eff_temperature = float(temperature)
+    if repeats > 1 and eff_temperature == 0.0:
+        eff_temperature = 0.3
+        errors.append("temperature auto-raised to 0.3 (repeats>1 needs "
+                      "sampling variance; 0.0 would return identical runs)")
+    facts, llm_errors = extract_facts(papers, species,
+                                      temperature=eff_temperature,
                                       repeats=repeats)
     errors += llm_errors
 
@@ -417,7 +423,7 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
         "run_id": run_id, "species": species, "phenotypes": wanted,
         "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "n_papers": len(papers), "papers": papers, "facts": facts,
-        "errors": errors, "temperature": temperature, "repeats": repeats,
+        "errors": errors, "temperature": eff_temperature, "repeats": repeats,
     }
     _facts_path(run_id).write_text(json.dumps(record, ensure_ascii=False,
                                               indent=2), encoding="utf-8")
@@ -427,6 +433,7 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
         "n_paper_facts": sum(1 for f in facts if f.get("pmid")),
         "n_hypotheses": sum(1 for f in facts if not f.get("pmid")),
         "condition_class_counts": cls_counts,
+        "temperature": eff_temperature,
         "errors": errors, "facts": facts,
         "next_step": "gemflow verify-citations RUN_ID",
     }
@@ -470,8 +477,16 @@ def verify_citations(run_id: str) -> dict:
                         if target.lower() in
                         ((h.get("title") or "") + " " +
                          (h.get("abstract") or "")).lower()]
-            if mentions:
-                h = mentions[0]
+            # direction gate: the abstract must support the claimed statement,
+            # not merely co-mention species + target.
+            pat = _DIRECTION_HINTS.get(str(f.get("statement") or ""))
+            supported = [
+                h for h in mentions
+                if not pat or re.search(pat, ((h.get("title") or "") + " " +
+                                              (h.get("abstract") or "")),
+                                        re.I)]
+            if supported:
+                h = supported[0]
                 f = {**f, "pmid": h["pmid"], "quote": "",
                      "citation_status": "ok",
                      "citation_title": h["title"],
@@ -479,7 +494,7 @@ def verify_citations(run_id: str) -> dict:
                      "derived": "hypothesis_verified"}
                 status = "ok"
             else:
-                status = "not_found"
+                status = "direction_unverified" if mentions else "not_found"
                 f = {**f, "citation_status": status}
         checked.append(f)
     verified = [c for c in checked if c["citation_status"] == "ok"]
@@ -488,6 +503,8 @@ def verify_citations(run_id: str) -> dict:
         "n_not_found": sum(1 for c in checked if c["citation_status"] == "not_found"),
         "n_quote_mismatch": sum(1 for c in checked
                                 if c["citation_status"] == "quote_mismatch"),
+        "n_direction_unverified": sum(
+            1 for c in checked if c["citation_status"] == "direction_unverified"),
         "facts": checked,
     }
     d = w._run_dir(run_id)
@@ -551,6 +568,19 @@ _MUTANT_HINTS = re.compile(
     r"delet|knockout|knock-out|mutant|mutation|engineer|overexpress|evolv|"
     r"co-?culture|riboswitch|synthetic|heterolog|Δ|delta|supplement|defici|"
     r"introduc|strain\s+[A-Z0-9]", re.I)
+
+# statement -> regex that a supporting abstract must contain (hypothesis
+# verification checks the direction, not just species+target co-mention).
+_DIRECTION_HINTS = {
+    "auxotroph": r"auxotroph|requir|deficien|depend",
+    "prototroph": r"prototroph|synthesi[sz]",
+    "grows": r"grow|utiliz|metaboli[sz]",
+    "no_growth": r"no growth|cannot|unable",
+    "essential": r"essential|required for",
+    "nonessential": r"non-?essential|dispensable",
+    "produces": r"produc|secret|excret",
+    "does_not_produce": r"does not|no\s+\w+\s+produc",
+}
 
 
 def _map_target(name: str, nutrient_map: dict[str, str]) -> list[str]:
