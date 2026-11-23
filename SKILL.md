@@ -44,73 +44,48 @@ Never print the key, never pass it as a CLI argument, never commit `.env`.
 
 ## 2. Start a run
 
-```bash
-gemflow init GCF_000009045.1 --domain-hint Bacteria
-# -> run_id + questions
-```
-
-### One-command interactive run (defaults + Y/n + key=value)
+### 2.1 一行命令（默认流：run -> revise -> build）
 
 ```bash
-gemflow run GCF_000009045.1 --domain-hint Bacteria
+# find + 官方 eggNOG/InterPro 注释，停在 find
+gemflow run genome.fna -d Bacteria -p heterotroph_glucose -t 16 \
+  -e -i -v --stop find
+# -> 三张表 + annotations.tsv + next_step
+
+# 注释驱动校正（0 只报告；1 应用并重跑 draft）
+gemflow revise RUN_ID --rxn-file fixes.txt --apply 0
+gemflow revise RUN_ID --apply 1        # 不给定名单 = 全部应用
+
+# draft -> medium -> fill -> analyze
+gemflow build RUN_ID --medium McA.csv --memote
 ```
 
-Each step shows defaults and asks `[Y/n]`; if `n`, enter one line such as
-`bitscore=150 threads=8 pathways=all`. It then pauses at every stage and asks
-again. `--yes` accepts all defaults.
+`--stop`：find（默认）/ draft / medium / fill。
+`-v`：`-v` 打阶段变化，`-vv` 打完整子进程命令，默认只出最终 JSON。
+`-e` 调用官方 `emapper.py`（`conda run -n eggnog`）；`-i` 调用官方
+`interproscan.sh`。两者都不重写注释算法。
 
-At the `draft` checkpoint it can run eggNOG-mapper automatically
-(`$GEMFLOW_DATA/eggnog`), import the result, and run `pre-draft` in the same
-terminal, so you do not need a second shell before draft.
-
-If a run was started outside `gemflow run`, attach with:
+### 2.2 全自动
 
 ```bash
-gemflow resume RUN_ID
+gemflow all genome.fna -d Bacteria -e -i --revise \
+  --medium McA.csv --memote --community consortium.yaml
 ```
 
-It shows each pending question with defaults and accepts `key=value` overrides.
-`gemflow rebuild RUN_ID --resume` does reset + start + the same watch loop.
+链路：find -> eggNOG -> InterPro -> revise(auto 全部) -> draft -> medium
+-> fill -> memote -> analyze -> report -> [community]。任何一步失败都会
+停下并给出 next_step。
 
-For a detached run, `gemflow watch RUN_ID --poll 60` prints changes and exits
-on finish/failure/awaiting-input; `GEMFLOW_NOTIFY_WEBHOOK` posts a JSON event
-and `RUN_DIR/notification.json` stores the final state.
+### 2.3 旧接口（保留）
 
-### Non-interactive
-
-```bash
-gemflow auto GCF_000009045.1 --domain-hint Bacteria --threads 16
-```
-
-### Manual interactive
-
-```bash
-gemflow configure RUN_ID --interactive --threads 16
-gemflow start RUN_ID
-gemflow status RUN_ID
-# status.question has fields; ask the user; then:
-gemflow continue RUN_ID --answers '{"domain":"Bacteria","bitscore":200,"pathways":"all","threads":16}'
-```
+`gemflow init/configure/start/status/continue`、`resume`、`watch`、
+`pipeline`、`auto` 仍然可用，用于手动接管或存量流程。
 
 Stage order:
 
 ```text
 find -> find-transport -> pre-draft -> draft -> medium -> fill -> analyze
 ```
-
-Question fields:
-
-| Stage | Fields |
-|---|---|
-| find | `domain` (Bacteria/Archaea), `bitscore`, `pathways`, `threads` |
-| find-transport | `bitscore` |
-| draft | `draft_b` (auto/50/100) |
-| medium | `medium` (auto/upload), `medium_file` (path) |
-| fill | `fill_bcore` |
-| analyze | `analyses` (comma list) |
-
-Ask one question at a time. When `status.step == "awaiting_input"`, show the
-`question.title` and fields, then call `continue` with a flat answer dict.
 
 ## 3. Build checks
 
@@ -221,9 +196,10 @@ writes:
 Apply after reviewing the report:
 
 ```bash
-gemflow pre-draft RUN_ID            # report only
-gemflow pre-draft RUN_ID --apply    # write status/bitscore changes
-# optional: only specific reactions
+# 一行命令（推荐）：0 只报告，1 应用并重跑 draft
+gemflow revise RUN_ID --rxn-file fixes.txt --apply 0
+gemflow revise RUN_ID --apply 1
+# 或旧的细粒度命令
 gemflow pre-draft RUN_ID --apply --only-rxn RXN1,RXN2
 ```
 

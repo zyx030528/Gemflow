@@ -276,34 +276,43 @@ accuracy / precision / recall / F1 / MCC
 
 ## 6. 快速开始：一条命令
 
+### 6.1 三段式（推荐）
+
 ```bash
 source ~/.gemflow_env
 conda activate gemflow
 
+# 1. find + 官方 eggNOG/InterPro 注释，默认停在 find
 gemflow run ~/data/genome.fna \
-  --domain-hint Bacteria \
-  --run-id myrun
+  -d Bacteria -p heterotroph_glucose -t 16 \
+  -e -i -v
+
+# 2. 注释驱动校正（0 只报告；1 应用并重跑 draft）
+gemflow revise myrun --apply 0
+gemflow revise myrun --apply 1
+
+# 3. draft -> medium -> fill -> analyze
+gemflow build myrun --medium McA.csv --memote
 ```
 
-它会：
-
-```text
-1. 初始化 run
-2. 问 domain/profile/bitscore/pathways/medium/threads
-3. 写配置
-4. 启动 gapseq
-5. 每个 stage 完成后暂停问你
-6. draft 前可选自动 eggNOG
-7. fill 后可选 analyze
-```
-
-### 不要随便加 `--yes`
+### 6.2 全自动
 
 ```bash
-gemflow run ... --yes
+gemflow all ~/data/genome.fna -d Bacteria \
+  -e -i --revise --medium McA.csv --memote
 ```
 
-会接受所有默认值，也会**跳过 draft checkpoint**，因此不会自动跑 eggNOG、不会 pre-draft。
+链路：
+
+```text
+find -> eggNOG -> InterPro -> revise(auto) -> draft
+-> medium -> fill -> memote -> analyze -> report
+```
+
+`--stop find|draft|medium|fill` 控制 `run` 停点；
+`-v` 分级日志（`-v`/`-vv`，默认只出最终 JSON）。
+
+旧的 `pipeline` / `auto` / `resume` / `watch` 仍可用。
 
 ---
 
@@ -927,7 +936,13 @@ Auditor           → validate + 审计
 gemflow -h
 gemflow help
 
-gemflow run GENOME
+# 一行三段式（新）
+gemflow run GENOME -d Bacteria -p PROFILE -t 16 -e -i -v [--stop find]
+gemflow revise RUN_ID [--rxns R1,R2 | --rxn-file F] --apply 0|1 [--evalue ...]
+gemflow build RUN_ID [--medium McA.csv] [--memote]
+gemflow all GENOME -e -i --revise --memote [--community cfg.yaml]
+
+# 分步（保留）
 gemflow init GENOME --domain-hint ...
 gemflow configure RUN_ID ...
 gemflow start RUN_ID
@@ -948,13 +963,17 @@ gemflow table-rule RUN_ID --action demote_table_row --match '{"rxn":"..."}' --ev
 gemflow add-reaction RUN_ID --row '{...}' --evidence ...
 
 gemflow analyze RUN_ID
+gemflow memote RUN_ID
+gemflow calibrate RUN_ID --mu 0.7
+gemflow compare RUN_ID --manual ref.xml [--medium M.csv]
 gemflow report RUN_ID
 
 gemflow validate RUN_ID --kind auxotrophy --dataset gold.tsv
 gemflow review RUN_ID --kind auxotrophy --dataset gold.tsv
 gemflow optimize-corrections RUN_ID --kind auxotrophy --dataset gold.tsv
 
-gemflow community --config consortium.yaml
+gemflow community --config consortium.yaml [--engine micom]
+gemflow dfba --config consortium.yaml --time 24 --dt 1
 ```
 
 ---

@@ -159,6 +159,10 @@ gemflow_start
 gemflow_status
 gemflow_next
 gemflow_continue
+gemflow_run        # 一行：find + 可选 eggNOG/InterPro，--stop 控制
+gemflow_revise     # 注释校正：rxns/rxn-file + apply 0/1
+gemflow_build      # draft -> medium -> fill -> analyze
+gemflow_all        # 全自动：find -> 注释 -> revise -> fill -> analyze
 gemflow_analyze
 gemflow_report
 gemflow_import_eggnog
@@ -166,6 +170,15 @@ gemflow_validate
 gemflow_review
 gemflow_community
 gemflow_compare
+```
+
+推荐流程（MCP 调用顺序）：
+
+```text
+gemflow_run(genome, eggnog=True)
+-> gemflow_revise(run_id, apply=1)
+-> gemflow_build(run_id, memote=True)
+或一步：gemflow_all(genome, eggnog=True, revise=True)
 ```
 
 资源：
