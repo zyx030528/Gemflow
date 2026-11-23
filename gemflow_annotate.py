@@ -8,6 +8,7 @@ No annotation algorithm is reimplemented here.
 """
 from __future__ import annotations
 
+import gzip
 import os
 import shutil
 import subprocess
@@ -38,7 +39,15 @@ def _protein_input(run_id: str) -> tuple[str, str]:
     faas = sorted(p for p in d.glob("*.faa*")
                   if "eggnog" not in p.name and "interpro" not in p.name)
     if faas:
-        return str(faas[0]), "proteins"
+        p = faas[0]
+        if p.suffix == ".gz":
+            plain = d / "proteins.faa"
+            if not plain.exists() or plain.stat().st_mtime < p.stat().st_mtime:
+                with gzip.open(p, "rt", errors="replace") as fin, \
+                        plain.open("w", encoding="utf-8") as fout:
+                    shutil.copyfileobj(fin, fout)
+            return str(plain), "proteins"
+        return str(p), "proteins"
     genome = d / "genome.fna"
     if genome.exists():
         return str(genome), "genome"

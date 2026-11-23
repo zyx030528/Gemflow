@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "interpro": {
+      "type": "streamable-http",
+      "url": "https://www.ebi.ac.uk/interpro/mcp"
+    },
+    "gemflow": {
+      "command": "gemflow-mcp",
+      "args": [],
+      "env": {
+        "GEMFLOW_HOME": "/home/zhangyuxiang/gemflow-skill",
+        "GEMFLOW_RUNS": "/home/zhangyuxiang/gemflow-runs",
+        "GEMFLOW_DATA": "/home/zhangyuxiang/gemflow-data",
+        "GEMFLOW_MCP_TRANSPORT": "stdio"
+      }
+    }
+  }
+}

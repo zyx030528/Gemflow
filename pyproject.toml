@@ -24,6 +24,7 @@ dev = ["pytest>=7"]
 
 [project.scripts]
 gemflow = "gemflow_cli:main"
+gemflow-mcp = "gemflow_mcp_server:main"
 
 [tool.setuptools]
 py-modules = [

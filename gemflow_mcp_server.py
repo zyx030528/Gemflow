@@ -171,16 +171,28 @@ def gemflow_import_eggnog(run_id: str, annotations: str, hits: str = "") -> dict
     return _jsonable(gc.import_eggnog_tsv(run_id, annotations, hits_path=hits))
 
 
-@mcp.tool(description="One-line run: find (+optional official eggNOG/InterPro annotation), stop at --stop (default find).")
+@mcp.tool(description="One-line run: find (+optional official eggNOG/InterPro annotation), stop at --stop (default find). wait=false starts detached.")
 def gemflow_run(genome: str, domain_hint: str = "", profile: str = "",
                 threads: int = 0, bitscore: int = 200,
                 medium: str = "auto", run_id: str = "",
                 eggnog: bool = False, interpro: bool = False,
-                stop: str = "find", poll: float = 10.0) -> dict:
-    return _jsonable(w.run_one_line(
-        genome, domain_hint=domain_hint, profile=profile, threads=threads,
-        bitscore=bitscore, medium=medium, run_id=run_id, eggnog=eggnog,
-        interpro=interpro, stop=stop, poll=poll))
+                stop: str = "find", poll: float = 10.0,
+                wait: bool = True) -> dict:
+    if wait:
+        return _jsonable(w.run_one_line(
+            genome, domain_hint=domain_hint, profile=profile, threads=threads,
+            bitscore=bitscore, medium=medium, run_id=run_id, eggnog=eggnog,
+            interpro=interpro, stop=stop, poll=poll))
+    init = w.init_run(genome, domain_hint, run_id)
+    rid = init["run_id"]
+    w.configure_run(
+        rid, domain=domain_hint or init.get("domain") or "auto",
+        bitscore=bitscore, pathways="all", medium=medium, threads=threads,
+        profile=profile or init.get("suggested_profile") or "",
+        interactive=True)
+    started = w.start_run(rid, skip_question=True)
+    return {"run_id": rid, "status": "started", "start": started,
+            "next_step": "gemflow_status; then gemflow_run is not needed again"}
 
 
 @mcp.tool(description="Annotation-driven pre-draft correction. apply 0=report, 1=apply+redraft. Scope: --rxns/--rxn-file or all.")
@@ -262,7 +274,7 @@ def gemflow_workflow(goal: str = "build and validate a GEM") -> str:
     )
 
 
-if __name__ == "__main__":
+def main() -> None:
     transport = os.environ.get("GEMFLOW_MCP_TRANSPORT", "stdio")
     if transport == "streamable-http":
         mcp.run(transport="streamable-http",
@@ -270,3 +282,7 @@ if __name__ == "__main__":
                 port=int(os.environ.get("GEMFLOW_MCP_PORT", "8766")))
     else:
         mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

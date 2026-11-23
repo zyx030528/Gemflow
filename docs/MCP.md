@@ -49,6 +49,7 @@ pip install -e '.[mcp]'
 
 ```bash
 python -c "import gemflow_mcp_server; print('mcp server ok')"
+gemflow-mcp --help 2>/dev/null || true   # 由 [project.scripts] 安装
 ```
 
 ## 3. 启动
@@ -56,6 +57,8 @@ python -c "import gemflow_mcp_server; print('mcp server ok')"
 ### stdio（推荐本地）
 
 ```bash
+gemflow-mcp
+# 或
 python gemflow_mcp_server.py
 ```
 
@@ -65,10 +68,12 @@ python gemflow_mcp_server.py
 GEMFLOW_MCP_TRANSPORT=streamable-http \
 GEMFLOW_MCP_HOST=127.0.0.1 \
 GEMFLOW_MCP_PORT=8766 \
-python gemflow_mcp_server.py
+gemflow-mcp
 ```
 
 不要绑定 `0.0.0.0`；这是本地工具，不应暴露公网。
+
+现成配置模板：[docs/mcp_config.example.json](mcp_config.example.json)
 
 ## 4. 本地大模型怎么接
 
@@ -79,9 +84,13 @@ python gemflow_mcp_server.py
 ```json
 {
   "mcpServers": {
+    "interpro": {
+      "type": "streamable-http",
+      "url": "https://www.ebi.ac.uk/interpro/mcp"
+    },
     "gemflow": {
-      "command": "/home/zhangyuxiang/miniconda3/envs/gemflow/bin/python",
-      "args": ["/home/zhangyuxiang/gemflow-skill/gemflow_mcp_server.py"],
+      "command": "gemflow-mcp",
+      "args": [],
       "env": {
         "GEMFLOW_HOME": "/home/zhangyuxiang/gemflow-skill",
         "GEMFLOW_RUNS": "/home/zhangyuxiang/gemflow-runs",
@@ -92,7 +101,13 @@ python gemflow_mcp_server.py
 }
 ```
 
-Windows 本地可把 command 改成 `C:\\Users\\...\\miniforge3\\python.exe`，args 改成 Windows 路径。
+如果 `gemflow-mcp` 不在 PATH，用绝对路径：
+
+```json
+"command": "/home/zhangyuxiang/miniconda3/envs/gemflow/bin/gemflow-mcp"
+```
+
+Windows 本地把 command 改成 `C:\\Users\\...\\miniforge3\\Scripts\\gemflow-mcp.exe`，env 改成 Windows 路径。
 
 ### 4.2 Ollama / Open WebUI
 
