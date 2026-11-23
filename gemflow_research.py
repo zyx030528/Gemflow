@@ -210,15 +210,27 @@ Rules:
    set pmid to "" and source to "hypothesis". Hypotheses are NOT facts; the
    pipeline will try to verify them against retrieved literature later.
 3. Do not cite papers not listed. Do not invent PMIDs.
-4. Output JSON: {"facts": [{
+4. Classify the biological context in condition_class:
+   - "wild_type": statement is about the unmodified species/strain;
+   - "mutant": deletion/knockout/mutation/insertion strain;
+   - "engineered": overexpression, heterologous pathway, evolved strain,
+     riboswitch, synthetic dependency;
+   - "co_culture": phenotype only observed in a community/partner context;
+   - "other": anything else or unclear.
+   Never label a mutant/engineered/co-culture observation as wild_type.
+5. For auxotrophy, target MUST be a nutrient (amino acid, vitamin, nucleobase,
+   nucleoside, cofactor). A carbon-source utilization defect is phenotype
+   "substrate", not auxotrophy.
+6. Output JSON: {"facts": [{
    "phenotype": auxotrophy|substrate|essential|secretion|growth_rate,
-   "target": name (amino acid/vitamin/substrate/gene/product) or "",
+   "target": name or "amino acids" for the whole set,
    "statement": auxotroph|prototroph|grows|no_growth|essential|nonessential|
                 produces|does_not_produce,
-   "condition": "", "value": "" (numeric for growth_rate),
+   "condition": "", "condition_class": "wild_type|mutant|engineered|co_culture|other",
+   "value": "" (numeric for growth_rate),
    "pmid": "", "quote": "", "source": "paper"|"hypothesis",
    "confidence": "high"|"medium"|"low"}]}
-5. If nothing is stated and you have no hypotheses, return {"facts": []}.
+7. If nothing is stated and you have no hypotheses, return {"facts": []}.
 
 Species: {species}
 Papers: {papers}"""
@@ -507,37 +519,86 @@ def _nutrient_map(run_id: str) -> dict[str, str]:
     return out
 
 
-def apply_facts(run_id: str) -> dict:
+_MUTANT_HINTS = re.compile(
+    r"delet|knockout|knock-out|mutant|mutation|engineer|overexpress|evolv|"
+    r"co-?culture|riboswitch|synthetic|heterolog|Δ|delta|supplement|defici|"
+    r"strain\s+[A-Z0-9]", re.I)
+
+
+def _map_target(name: str, nutrient_map: dict[str, str]) -> list[str]:
+    n = (name or "").strip().lower()
+    if n in ("amino acids", "amino acid", "all amino acids"):
+        return list(dict.fromkeys(_AA_MAP.values()))
+    cpd = _AA_MAP.get(n) or nutrient_map.get(_name_key(n)) or nutrient_map.get(n)
+    return [cpd] if cpd else []
+
+
+def apply_facts(run_id: str, strict: bool = True) -> dict:
     vpath = w._run_dir(run_id) / "facts_verified.json"
     if not vpath.exists():
         raise FileNotFoundError(f"{vpath}; run `gemflow verify-citations` first")
     out = json.loads(vpath.read_text(encoding="utf-8"))
     nutrient_map = _nutrient_map(run_id)
-    rows, applied, skipped = [], [], []
+    rows: dict[str, int] = {}
+    conflicts: set[str] = set()
+    applied, skipped = [], []
+
+    def skip(f, reason):
+        skipped.append({**f, "skip_reason": reason})
+
     for f in out.get("facts") or []:
         if f.get("citation_status") != "ok":
+            skip(f, "not_verified")
+            continue
+        if strict and f.get("derived") == "hypothesis_verified":
+            skip(f, "hypothesis_only")
             continue
         if f.get("phenotype") != "auxotrophy":
-            skipped.append(f)
+            skip(f, "phenotype_not_applied")
             continue
-        name = str(f.get("target") or "").strip().lower()
-        cpd = _AA_MAP.get(name) or nutrient_map.get(_name_key(name)) \
-            or nutrient_map.get(name)
-        if not cpd:
-            skipped.append(f)
+        if f.get("statement") not in ("auxotroph", "prototroph"):
+            skip(f, "bad_statement")
+            continue
+        cls = str(f.get("condition_class") or "").lower()
+        cond = str(f.get("condition") or "")
+        if cls and cls != "wild_type":
+            skip(f, f"condition_class={cls}")
+            continue
+        if not cls and _MUTANT_HINTS.search(cond):
+            skip(f, "mutant_context_keywords")
+            continue
+        targets = _map_target(str(f.get("target") or ""), nutrient_map)
+        if not targets:
+            skip(f, "unmapped_target")
+            continue
+        if len(targets) > 1 and f.get("statement") == "auxotroph":
+            skip(f, "ambiguous_plural_auxotroph")
             continue
         expected = 1 if f.get("statement") == "auxotroph" else 0
-        rows.append((cpd, expected))
-        applied.append({**f, "cpd": cpd, "expected": expected})
+        for cpd in targets:
+            if cpd in rows and rows[cpd] != expected:
+                conflicts.add(cpd)
+            rows[cpd] = expected
+            applied.append({**f, "cpd": cpd, "expected": expected})
+
+    for cpd in conflicts:
+        rows.pop(cpd, None)
+        applied = [a for a in applied if a.get("cpd") != cpd]
+        skipped.append({"cpd": cpd, "skip_reason": "conflicting_wild_type_facts"})
+
     d = w._run_dir(run_id)
     with (d / "expected_auxotrophy.tsv").open("w", encoding="utf-8") as fh:
         fh.write("condition\texpected\n")
-        for cpd, exp in rows:
+        for cpd, exp in sorted(rows.items()):
             fh.write(f"{cpd}\t{exp}\n")
+    reason_counts: dict[str, int] = {}
+    for s in skipped:
+        reason_counts[s["skip_reason"]] = reason_counts.get(s["skip_reason"], 0) + 1
     result = {
         "run_id": run_id, "n_applied": len(applied), "n_skipped": len(skipped),
+        "skipped_by_reason": reason_counts,
         "dataset": str(d / "expected_auxotrophy.tsv"),
-        "applied": applied,
+        "applied": applied, "skipped": skipped,
         "next_step": f"gemflow validate {run_id} --kind auxotrophy "
                      f"--dataset {d / 'expected_auxotrophy.tsv'}",
     }

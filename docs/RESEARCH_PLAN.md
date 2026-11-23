@@ -26,6 +26,20 @@ C − B  LLM 层在规则之外的增量，按校正条目逐条归因
 
 ## 2. LLM 层的角色：事实提供者，不是模型编辑器
 
+每条事实必须带 **condition_class**：
+
+```text
+wild_type   未改造菌株的观察            → 可进入模型校正
+mutant      敲除/突变/插入株            → 不套用到野生型模型
+engineered  过表达/异源通路/进化/核糖开关 → 不套用
+co_culture  只在共培养中出现            → 不套用
+other       不明确                      → 不套用
+```
+
+`apply-facts` 默认 strict：只应用 `wild_type`；mutant/engineered/co_culture
+全部跳过并记录 `skip_reason`。碳源利用缺陷归为 `substrate`，不算 auxotrophy。
+这样避免把 ΔribA 的核黄素缺陷误标成 MG1655 的表型。
+
 ```text
 LLM 文献调研
   → 产出「表型事实」：营养缺陷 / 底物 / 必需基因 / 分泌 / μ

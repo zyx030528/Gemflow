@@ -103,6 +103,35 @@ def test_hypothesis_verified_via_search(tmp_path, monkeypatch):
     assert v["facts"][0]["pmid"] == "999"
 
 
+def test_apply_filters_mutant_and_expands_amino_acids(tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    d = tmp_path / "r5"
+    d.mkdir()
+    (d / "facts_verified.json").write_text(json.dumps({"facts": [
+        {"phenotype": "auxotrophy", "target": "amino acids",
+         "statement": "prototroph", "condition": "minimal medium",
+         "condition_class": "wild_type", "citation_status": "ok",
+         "pmid": "1", "source": "paper"},
+        {"phenotype": "auxotrophy", "target": "riboflavin",
+         "statement": "auxotroph", "condition": "ΔribA strain",
+         "condition_class": "mutant", "citation_status": "ok",
+         "pmid": "2", "source": "paper"},
+        {"phenotype": "auxotrophy", "target": "leucine",
+         "statement": "auxotroph", "condition": "minimal medium",
+         "condition_class": "wild_type", "citation_status": "ok",
+         "pmid": "3", "source": "hypothesis",
+         "derived": "hypothesis_verified"},
+    ]}), encoding="utf-8")
+    monkeypatch.setattr(gr, "_nutrient_map", lambda run_id: {})
+    res = gr.apply_facts("r5")
+    assert res["n_applied"] == 20           # plural -> all 20 amino acids
+    assert res["skipped_by_reason"].get("condition_class=mutant") == 1
+    assert res["skipped_by_reason"].get("hypothesis_only") == 1
+    text = (d / "expected_auxotrophy.tsv").read_text(encoding="utf-8")
+    assert text.count("\t0") == 20
+    assert "cpd00107\t0" in text
+
+
 def test_ablation_layers(tmp_path, monkeypatch):
     from gemflow_ablation import ablation
     monkeypatch.setattr(w, "RUNS", tmp_path)
