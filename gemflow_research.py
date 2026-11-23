@@ -402,6 +402,17 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
     facts, llm_errors = extract_facts(papers, species, temperature=temperature,
                                       repeats=repeats)
     errors += llm_errors
+
+    def _cls(f) -> str:
+        c = str(f.get("condition_class") or "").lower()
+        if c:
+            return c
+        cond = str(f.get("condition") or "")
+        return "mutant" if _MUTANT_HINTS.search(cond) else "wild_type"
+
+    cls_counts: dict[str, int] = {}
+    for f in facts:
+        cls_counts[_cls(f)] = cls_counts.get(_cls(f), 0) + 1
     record = {
         "run_id": run_id, "species": species, "phenotypes": wanted,
         "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -415,6 +426,7 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
         "n_papers": len(papers), "n_facts": len(facts),
         "n_paper_facts": sum(1 for f in facts if f.get("pmid")),
         "n_hypotheses": sum(1 for f in facts if not f.get("pmid")),
+        "condition_class_counts": cls_counts,
         "errors": errors, "facts": facts,
         "next_step": "gemflow verify-citations RUN_ID",
     }
@@ -478,8 +490,24 @@ def verify_citations(run_id: str) -> dict:
                                 if c["citation_status"] == "quote_mismatch"),
         "facts": checked,
     }
-    (w._run_dir(run_id) / "facts_verified.json").write_text(
+    d = w._run_dir(run_id)
+    (d / "facts_verified.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # human-readable audit table (paper figure 3 material)
+    lines = ["# 文献事实审计表", "",
+             f"- 物种: {species}", f"- 事实数: {len(checked)}",
+             f"- 验证通过: {len(verified)}", "",
+             "| 表型 | target | statement | 语境 | PMID | 状态 | 引用句 |",
+             "|---|---|---|---|---|---|---|"]
+    for c in checked:
+        lines.append(
+            f"| {c.get('phenotype','')} | {c.get('target','')} | "
+            f"{c.get('statement','')} | {c.get('condition_class') or c.get('condition','')} | "
+            f"{c.get('pmid','')} | {c.get('citation_status','')} | "
+            f"{(c.get('quote') or '')[:80]} |")
+    (d / "facts_audit.md").write_text("\n".join(lines), encoding="utf-8")
+    out["audit"] = str(d / "facts_audit.md")
     out["next_step"] = "gemflow apply-facts RUN_ID"
     return out
 

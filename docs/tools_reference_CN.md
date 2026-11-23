@@ -87,7 +87,7 @@ reproducible  true
 | `gemflow_community` | 2+ 菌群落 FBA（YAML 配置） |
 | `gemflow_research` | Europe PMC 检索 + LLM 抽取表型事实（不改模型） |
 | `gemflow_verify_citations` | PMID 存在性 + 引文一致性校验 |
-| `gemflow_apply_facts` | 过闸营养缺陷事实 → expected_auxotrophy.tsv |
+| `gemflow_apply_facts` | 过闸事实 → expected_{auxotrophy,substrate,essential}.tsv；`--kinds`、`--gene-map`、strict 默认 |
 | `gemflow_ablation` | A/B/C 三层消融对比表 |
 | `gemflow_get_environment` | 版本/根/工具可用性快照 |
 
