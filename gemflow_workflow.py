@@ -1202,6 +1202,11 @@ def _wait_pause(run_id: str, expect: str, poll: float, verbose: int) -> dict:
         pause = _read_pause(d)
         if (d / f"stage_{expect}.done").exists() and pause == expect:
             return st
+        if pause and pause != expect:
+            # auto-advance through earlier interactive pauses
+            continue_run(run_id, {})
+            time.sleep(max(1.0, float(poll)))
+            continue
         if verbose >= 1:
             print(f"[run] stages={st['stages']} pause={pause!r}", flush=True)
         time.sleep(max(1.0, float(poll)))
@@ -1227,7 +1232,8 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
                   medium=medium, threads=threads, profile=prof,
                   interactive=True)
     start_run(rid, skip_question=True)
-    st = _wait_pause(rid, "find", poll, verbose)
+    # "find" stop point = find + find-transport: all three tables are ready.
+    st = _wait_pause(rid, "find-transport", poll, verbose)
 
     annotations = {}
     if eggnog:
