@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import shlex
 from pathlib import Path
 
 DEFAULT_CONTENT_MAX_BYTES = 10 * 1024 * 1024  # 10 MiB
@@ -121,3 +122,100 @@ def envelope(fn):
                     "error_detail": None, "details": None, "run_dir": None}
 
     return wrapped
+
+
+# ---------------------------------------------------------------------------
+# Reproducibility: MCP tools echo the equivalent gemflow CLI recipe.
+# ---------------------------------------------------------------------------
+
+def echo(data: dict, cli_command: str, config_json: dict | None = None) -> dict:
+    """Attach the reproducible CLI recipe to a mutating tool's result."""
+    if isinstance(data, dict):
+        data["cli_command"] = cli_command
+        data["config_json"] = config_json
+        data["reproducible"] = True
+    return data
+
+
+def cli_run(genome, domain_hint, profile, threads, bitscore, medium,
+            run_id, eggnog, interpro, stop) -> str:
+    parts = ["gemflow", "run", str(genome)]
+    if domain_hint:
+        parts += ["-d", str(domain_hint)]
+    if profile:
+        parts += ["-p", str(profile)]
+    if threads:
+        parts += ["-t", str(threads)]
+    if int(bitscore) != 200:
+        parts += ["-b", str(bitscore)]
+    if eggnog:
+        parts.append("-e")
+    if interpro:
+        parts.append("-i")
+    if medium and str(medium) != "auto":
+        parts += ["--medium", str(medium)]
+    if stop != "find":
+        parts += ["--stop", str(stop)]
+    if run_id:
+        parts += ["--run-id", str(run_id)]
+    return shlex.join(parts)
+
+
+def cli_revise(run_id, rxns, rxn_file, apply, evalue, pident, qcov, scov,
+               threshold) -> str:
+    parts = ["gemflow", "revise", str(run_id)]
+    if rxns:
+        parts += ["--rxns", ",".join(rxns)]
+    if rxn_file:
+        parts += ["--rxn-file", str(rxn_file)]
+    parts += ["--apply", str(apply)]
+    if float(evalue) != 1e-10:
+        parts += ["--evalue", repr(float(evalue))]
+    if float(pident) != 30.0:
+        parts += ["--pident", str(pident)]
+    if float(qcov) != 75.0:
+        parts += ["--qcov", str(qcov)]
+    if float(scov) != 70.0:
+        parts += ["--scov", str(scov)]
+    if float(threshold) != 200.0:
+        parts += ["--threshold", str(threshold)]
+    return shlex.join(parts)
+
+
+def cli_build(run_id, medium, memote, analyze) -> str:
+    parts = ["gemflow", "build", str(run_id)]
+    if medium:
+        parts += ["--medium", str(medium)]
+    if memote:
+        parts.append("--memote")
+    if not analyze:
+        parts.append("--no-analyze")
+    return shlex.join(parts)
+
+
+def cli_all(genome, domain_hint, profile, threads, bitscore, medium,
+            run_id, eggnog, interpro, revise, memote, community) -> str:
+    parts = ["gemflow", "all", str(genome)]
+    if domain_hint:
+        parts += ["-d", str(domain_hint)]
+    if profile:
+        parts += ["-p", str(profile)]
+    if threads:
+        parts += ["-t", str(threads)]
+    if int(bitscore) != 200:
+        parts += ["-b", str(bitscore)]
+    if eggnog:
+        parts.append("-e")
+    if interpro:
+        parts.append("-i")
+    if medium and str(medium) != "auto":
+        parts += ["--medium", str(medium)]
+    if revise:
+        parts.append("--revise")
+    if memote:
+        parts.append("--memote")
+    if community:
+        parts += ["--community", str(community)]
+    if run_id:
+        parts += ["--run-id", str(run_id)]
+    return shlex.join(parts)

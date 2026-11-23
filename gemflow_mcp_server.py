@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -35,7 +37,9 @@ import gemflow_compare as compare
 import gemflow_validate as validate
 import gemflow_workflow as w
 
-from gemflow_mcp_envelope import GFlowError, Roots, envelope
+from gemflow_mcp_envelope import (
+    GFlowError, Roots, cli_all, cli_build, cli_revise, cli_run, echo, envelope,
+)
 
 __version__ = "0.2.0"
 
@@ -60,7 +64,7 @@ def _jsonable(value):
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
 
 
-_ACCESSION = __import__("re").compile(r"^GC[AF]_\d+\.\d+$")
+_ACCESSION = re.compile(r"^GC[AF]_\d+\.\d+$")
 
 
 def _chk_input(path, what: str = "path"):
@@ -75,58 +79,6 @@ def _chk_input(path, what: str = "path"):
         return s
     roots = Roots.from_env()
     return str(roots.check_input(s, what))
-
-
-@mcp.tool(description="Show the gemflow command map and the recommended workflow.")
-@envelope
-def gemflow_guide() -> dict:
-    return {
-        "workflow": [
-            "gemflow_init(genome, domain_hint, run_id)",
-            "gemflow_configure(run_id, domain, profile, medium, threads)",
-            "gemflow_start(run_id)",
-            "gemflow_status(run_id) / gemflow_next(run_id)",
-            "gemflow_continue(run_id, answers)",
-            "gemflow_analyze(run_id)",
-            "gemflow_validate(run_id, kind, dataset)",
-            "gemflow_community(config)",
-        ],
-        "rules": [
-            "no evidence -> no model edit",
-            "never tune expected values to fit the model",
-            "validation needs the same medium/O2/conditions",
-        ],
-        "docs": str(ROOT / "SKILL.md"),
-    }
-
-
-@mcp.tool(description="List local gemflow runs and whether eggNOG output exists.")
-@envelope
-def gemflow_list_runs() -> list[dict]:
-    runs = w.RUNS
-    out = []
-    for d in sorted(p for p in runs.glob("*") if p.is_dir()):
-        cfg = {}
-        cfg_path = d / "gapseq_config.yaml"
-        if cfg_path.exists():
-            try:
-                import yaml
-                cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-            except Exception:
-                cfg = {}
-        faa = next((d / n for n in ("genome.faa", "annotation_input.faa")
-                    if (d / n).exists()), None)
-        fna = d / "genome.fna"
-        src = faa or (fna if fna.exists() else None)
-        out.append({
-            "run_id": d.name,
-            "domain": cfg.get("domain"),
-            "profile": cfg.get("profile"),
-            "input": str(src) if src else None,
-            "eggnog": (d / "eggnog" / "annotation.emapper.annotations").exists(),
-            "model": str(d / "model.xml") if (d / "model.xml").exists() else None,
-        })
-    return out
 
 
 @mcp.tool(description="Create a new gemflow run from a genome path.")
@@ -196,6 +148,20 @@ def gemflow_report(run_id: str) -> dict:
     return _jsonable(w.report_run(run_id))
 
 
+@mcp.tool(description="Run official MEMOTE after fill; returns score and failed-test summary.")
+@envelope
+def gemflow_memote(run_id: str, model: str = "", timeout: int = 900) -> dict:
+    import gemflow_memote
+    return _jsonable(gemflow_memote.run_memote(run_id, model, timeout))
+
+
+@mcp.tool(description="Apply model-level curation ops (seal_exchange/set_medium) with rationale + evidence.")
+@envelope
+def gemflow_curate(run_id: str, operations: list, rationale: str = "",
+                   evidence: str = "") -> dict:
+    return _jsonable(w.curate_run(run_id, operations, rationale, evidence))
+
+
 @mcp.tool(description="Import an eggNOG-mapper annotations TSV (+ optional .hits).")
 @envelope
 def gemflow_import_eggnog(run_id: str, annotations: str, hits: str = "") -> dict:
@@ -213,25 +179,39 @@ def gemflow_run(genome: str, domain_hint: str = "", profile: str = "",
                 eggnog: bool = False, interpro: bool = False,
                 stop: str = "find", poll: float = 10.0,
                 wait: bool = True) -> dict:
+    genome_ok = _chk_input(genome, "genome")
     if wait:
-        return _jsonable(w.run_one_line(
-            _chk_input(genome, "genome"), domain_hint=domain_hint,
+        res = _jsonable(w.run_one_line(
+            genome_ok, domain_hint=domain_hint,
             profile=profile, threads=threads,
             bitscore=bitscore, medium=medium, run_id=run_id, eggnog=eggnog,
             interpro=interpro, stop=stop, poll=poll))
-    init = w.init_run(_chk_input(genome, "genome"), domain_hint, run_id)
+        cfg = {}
+        try:
+            cfg = w._load_state(res["run_id"]).get("config") or {}
+        except Exception:
+            cfg = {}
+        return echo(res, cli_run(genome, domain_hint, profile, threads,
+                                   bitscore, medium, run_id, eggnog, interpro,
+                                   stop), cfg)
+    init = w.init_run(genome_ok, domain_hint, run_id)
     rid = init["run_id"]
     domain = domain_hint or init.get("domain") or "auto"
     if str(domain).lower() not in ("bacteria", "archaea"):
-        raise ValueError("domain is required: Bacteria or Archaea")
+        raise GFlowError("BAD_ARGS", "domain is required: Bacteria or Archaea",
+                         "args.domain")
     w.configure_run(
         rid, domain=str(domain).capitalize(),
         bitscore=bitscore, pathways="all", medium=medium, threads=threads,
         profile=profile or init.get("suggested_profile") or "",
         interactive=True)
     started = w.start_run(rid, skip_question=True)
-    return {"run_id": rid, "status": "started", "start": started,
-            "next_step": "gemflow_status; then gemflow_run is not needed again"}
+    data = {"run_id": rid, "status": "started", "start": started,
+            "next_step": "poll gemflow_status"}
+    return echo(data, cli_run(genome, domain_hint, profile, threads,
+                                bitscore, medium, run_id, eggnog, interpro,
+                                stop),
+                 w._load_state(rid).get("config") or {})
 
 
 @mcp.tool(description="Annotation-driven pre-draft correction. apply 0=report, 1=apply+redraft. Scope: --rxns/--rxn-file or all.")
@@ -241,21 +221,31 @@ def gemflow_revise(run_id: str, rxns: str = "", rxn_file: str = "",
                    pident: float = 30.0, qcov: float = 75.0,
                    scov: float = 70.0, threshold: float = 200.0) -> dict:
     import gemflow_revise
-    return _jsonable(gemflow_revise.revise(
-        run_id,
-        rxns=[x.strip() for x in rxns.split(",") if x.strip()] or None,
-        rxn_file=_chk_input(rxn_file, "rxn_file") if rxn_file else "",
+    rxns_list = [x.strip() for x in rxns.split(",") if x.strip()] or []
+    rxn_file_ok = _chk_input(rxn_file, "rxn_file") if rxn_file else ""
+    res = _jsonable(gemflow_revise.revise(
+        run_id, rxns=rxns_list or None, rxn_file=rxn_file_ok,
         apply_level=apply, evalue=evalue, pident=pident,
         qcov=qcov, scov=scov, threshold=threshold))
+    cfg_json = {
+        "apply": apply, "evalue": evalue, "pident": pident,
+        "qcov": qcov, "scov": scov, "threshold": threshold,
+        "scope": rxns_list or (rxn_file_ok or "all"),
+    }
+    return echo(res, cli_revise(run_id, rxns_list, rxn_file_ok, apply,
+                                  evalue, pident, qcov, scov, threshold),
+                 cfg_json)
 
 
 @mcp.tool(description="Continue a run: draft -> medium -> fill -> analyze (optional memote).")
 @envelope
 def gemflow_build(run_id: str, medium: str = "", memote: bool = False,
                   analyze: bool = True, poll: float = 10.0) -> dict:
-    return _jsonable(w.build_run(
-        run_id, medium=_chk_input(medium, "medium") if medium else "",
-        memote=memote, analyze=analyze, poll=poll))
+    medium_ok = _chk_input(medium, "medium") if medium else ""
+    res = _jsonable(w.build_run(
+        run_id, medium=medium_ok, memote=memote, analyze=analyze, poll=poll))
+    return echo(res, cli_build(run_id, medium_ok, memote, analyze),
+                 {"medium": medium_ok, "memote": memote, "analyze": analyze})
 
 
 @mcp.tool(description="Full-auto chain: find -> annotate -> revise(auto) -> build -> analyze (+community).")
@@ -266,12 +256,20 @@ def gemflow_all(genome: str, domain_hint: str = "", profile: str = "",
                 eggnog: bool = False, interpro: bool = False,
                 revise: bool = False, memote: bool = False,
                 community: str = "", poll: float = 10.0) -> dict:
-    return _jsonable(w.all_run(
+    res = _jsonable(w.all_run(
         _chk_input(genome, "genome"), domain_hint=domain_hint, profile=profile,
         threads=threads, bitscore=bitscore, medium=medium, run_id=run_id,
         eggnog=eggnog, interpro=interpro, revise=revise, memote=memote,
         community_config=_chk_input(community, "community config")
         if community else "", poll=poll))
+    cfg_json = {
+        "eggnog": eggnog, "interpro": interpro, "revise": revise,
+        "memote": memote, "community": community,
+        "medium": medium, "bitscore": bitscore, "threads": threads,
+    }
+    return echo(res, cli_all(genome, domain_hint, profile, threads,
+                               bitscore, medium, run_id, eggnog, interpro,
+                               revise, memote, community), cfg_json)
 
 
 @mcp.tool(description="Score a model against a validation TSV (auxotrophy/substrate/essential/growth).")

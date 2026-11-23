@@ -1,7 +1,12 @@
-"""Tests for the MCP security roots and structured error envelope."""
+"""Tests for the MCP security roots, error envelope and CLI echo."""
+import shlex
+
 import pytest
 
-from gemflow_mcp_envelope import GFlowError, Roots, envelope
+from gemflow_mcp_envelope import (
+    GFlowError, Roots, cli_all, cli_build, cli_revise, cli_run, echo,
+    envelope,
+)
 
 
 def test_envelope_success():
@@ -69,3 +74,37 @@ def test_roots_size_cap(tmp_path):
     with pytest.raises(GFlowError) as e:
         roots.check_input(str(big))
     assert e.value.code == "PATH_TOO_LARGE"
+
+
+def test_echo_attaches_cli_command():
+    out = echo({"a": 1}, "gemflow build x --memote", {"memote": True})
+    assert out["cli_command"] == "gemflow build x --memote"
+    assert out["config_json"] == {"memote": True}
+    assert out["reproducible"] is True
+
+
+def test_cli_run_reconstructs_flags():
+    cmd = cli_run("/d/g.fna", "Bacteria", "heterotroph_glucose", 8, 150, "",
+                  "myb", True, True, "draft")
+    toks = shlex.split(cmd)
+    assert toks[:2] == ["gemflow", "run"]
+    assert "-d" in toks and "Bacteria" in toks
+    assert "-e" in toks and "-i" in toks
+    assert "--stop" in toks and "draft" in toks
+    assert "--run-id" in toks and "myb" in toks
+    # defaults are omitted so the command stays minimal
+    cmd2 = cli_run("/d/g.fna", "Bacteria", "", 0, 200, "auto", "",
+                   False, False, "find")
+    assert "-b" not in shlex.split(cmd2)
+    assert "--medium" not in shlex.split(cmd2)
+
+
+def test_cli_revise_and_build_echo():
+    assert "gemflow revise r1 --rxns a,b --apply 1" == \
+        cli_revise("r1", ["a", "b"], "", 1, 1e-10, 30.0, 75.0, 70.0, 200.0)
+    assert "gemflow build r1 --memote" == \
+        cli_build("r1", "", True, True)
+    assert "--no-analyze" in shlex.split(cli_build("r1", "", False, False))
+    assert "--community" in shlex.split(
+        cli_all("/d/g.fna", "Bacteria", "", 0, 200, "auto", "", True, False,
+                True, True, "/d/c.yaml"))
