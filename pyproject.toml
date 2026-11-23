@@ -24,7 +24,7 @@ dev = ["pytest>=7"]
 
 [project.scripts]
 gemflow = "gemflow_cli:main"
-gemflow-mcp = "gemflow_mcp_server:main"
+gemflow-mcp = "gemflow_mcp_cli:main"
 
 [tool.setuptools]
 py-modules = [
@@ -41,6 +41,8 @@ py-modules = [
     "gemflow_annotate",
     "gemflow_revise",
     "gemflow_memote",
+    "gemflow_mcp_cli",
+    "gemflow_mcp_envelope",
     "gemflow_mcp_server",
 ]
 

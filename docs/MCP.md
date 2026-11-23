@@ -57,18 +57,31 @@ gemflow-mcp --help 2>/dev/null || true   # 由 [project.scripts] 安装
 ### stdio（推荐本地）
 
 ```bash
-gemflow-mcp
+gemflow-mcp --transport stdio
 # 或
 python gemflow_mcp_server.py
 ```
 
-### streamable-http（本地）
+### sse / streamable-http（本地）
 
 ```bash
-GEMFLOW_MCP_TRANSPORT=streamable-http \
-GEMFLOW_MCP_HOST=127.0.0.1 \
-GEMFLOW_MCP_PORT=8766 \
-gemflow-mcp
+gemflow-mcp --transport http --host 127.0.0.1 --port 8766 \
+  --runs-root ~/gemflow-runs \
+  --data-root ~/gemflow-data \
+  --allow-read-root ~/genomes \
+  -v --log-file ~/gemflow-mcp.log
+```
+
+- sse 端点 `/sse`；http 端点 `/mcp`
+- 默认只允许回环；非回环必须显式 `--allow-remote-bind`，且无内置认证/TLS
+- 完整入口参数：`gemflow-mcp --help`
+
+### 自检
+
+```bash
+gemflow-mcp --self-test
+# 检查依赖、工具注册数、runs/data 根可写性，返回 0/1
+gemflow-mcp --version
 ```
 
 不要绑定 `0.0.0.0`；这是本地工具，不应暴露公网。
