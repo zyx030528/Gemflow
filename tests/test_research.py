@@ -21,7 +21,7 @@ def test_research_verify_apply_chain(tmp_path, monkeypatch):
     monkeypatch.setattr(w, "RUNS", tmp_path)
     monkeypatch.setattr(gr, "eupmc_search",
                         lambda q, page_size=10: FAKE_PAPERS)
-    monkeypatch.setattr(gr, "_llm_json", lambda messages: FAKE_FACTS)
+    monkeypatch.setattr(gr, "_llm_json", lambda messages, **kw: FAKE_FACTS)
 
     r = gr.research("r1", "X strain")
     assert r["n_papers"] == 1
@@ -75,17 +75,32 @@ def test_verify_flags_not_found_and_mismatch(tmp_path, monkeypatch):
         encoding="utf-8")
 
 
-def test_research_without_key_raises(tmp_path, monkeypatch):
+def test_research_without_key_reports_error(tmp_path, monkeypatch):
     monkeypatch.setattr(w, "RUNS", tmp_path)
     monkeypatch.setattr(gr, "eupmc_search",
                         lambda q, page_size=10: FAKE_PAPERS)
     monkeypatch.setattr(gr, "_load_key", lambda: "")
-    try:
-        gr.research("r3", "X strain")
-    except RuntimeError as exc:
-        assert "DEEPSEEK_API_KEY" in str(exc)
-    else:
-        raise AssertionError("expected RuntimeError")
+    r = gr.research("r3", "X strain")
+    assert r["n_facts"] == 0
+    assert any("DEEPSEEK_API_KEY" in e for e in r["errors"])
+
+
+def test_hypothesis_verified_via_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    d = tmp_path / "r4"
+    d.mkdir()
+    (d / "literature_facts.json").write_text(json.dumps({
+        "species": "X strain",
+        "facts": [{"phenotype": "auxotrophy", "target": "leucine",
+                   "statement": "auxotroph", "pmid": "", "quote": "",
+                   "source": "hypothesis"}]}), encoding="utf-8")
+    monkeypatch.setattr(gr, "eupmc_search", lambda q, page_size=3: [{
+        "pmid": "999", "title": "X strain leucine requirement", "year": "2021",
+        "abstract": "X strain is auxotrophic for leucine on minimal medium."}])
+    v = gr.verify_citations("r4")
+    assert v["n_verified"] == 1
+    assert v["facts"][0]["derived"] == "hypothesis_verified"
+    assert v["facts"][0]["pmid"] == "999"
 
 
 def test_ablation_layers(tmp_path, monkeypatch):

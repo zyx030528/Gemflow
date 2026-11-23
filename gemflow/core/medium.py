@@ -205,11 +205,17 @@ def comp_full_medium():
     return frac
 
 
-def add_peptide_pathway(m, comp=None, atp_transport=True):
+def add_peptide_pathway(m, comp=None, atp_transport=True, permissive_hydrolysis=True):
     """给模型加通用肽摄取 + 水解通路（仅肽发酵菌需要）。
 
     加：肽交换、肽转运(ATP 驱动)、肽水解成氨基酸、各氨基酸胞内→胞外外排。
     comp 为肽水解出的氨基酸摩尔组成（默认 casamino acid）。
+
+    permissive_hydrolysis=True（默认）时，把「寡肽」当作通用肽池：每个 AA 以
+    系数 1.0 独立可得。原因：ModelSEED cpd11617 有固定化学式，按元素平衡拆出的
+    固定小数 AA 组成（且缺 Asn/Gln）会让模型碳骨架不足 → 肽上生长被误判为 0
+    （假阴性）。peptone/casamino 的真实底物是多种肽的混合物，任一 AA 都应独立
+    可得。置 False 恢复旧的固定组成（严格质量平衡）。
     """
     if comp is None:
         comp = comp_full_medium()
@@ -244,8 +250,14 @@ def add_peptide_pathway(m, comp=None, atp_transport=True):
     hyd = cobra.Reaction("rxn_peptide_hydrolysis_fix")
     hyd.name = "oligopeptidase (generic peptide -> amino acids) [fix]"
     stoich = {pep_c: -1.0}
-    for aa, f in comp.items():
-        stoich[m.metabolites.get_by_id(aa + "_c0")] = f
+    if permissive_hydrolysis:
+        for aa in AA20:
+            mid = aa + "_c0"
+            if mid in m.metabolites:
+                stoich[m.metabolites.get_by_id(mid)] = 1.0
+    else:
+        for aa, f in comp.items():
+            stoich[m.metabolites.get_by_id(aa + "_c0")] = f
     hyd.add_metabolites(stoich)
     hyd.bounds = (0.0, 1000.0)
 

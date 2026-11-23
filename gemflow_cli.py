@@ -559,18 +559,23 @@ Examples:
 
     s = sub.add_parser("research", help="LLM literature facts via Europe PMC + LLM (no model edits)")
     s.add_argument("run_id")
-    s.add_argument("--species", required=True,
-                   help='species name for queries, e.g. "Escherichia coli K-12 MG1655"')
+    s.add_argument("--species", default="",
+                   help='species name; omit to resolve from the run genome via NCBI')
     s.add_argument("--phenotypes", default="auxotrophy,substrate,essential")
     s.add_argument("--max-per-query", type=int, default=10)
     s.add_argument("--max-papers", type=int, default=15)
+    s.add_argument("--temperature", type=float, default=0.0)
+    s.add_argument("--repeats", type=int, default=1,
+                   help="LLM sampling repeats for consensus (report variance)")
     s.add_argument("-v", "--verbose", action="store_true")
 
     def _research(a):
         import gemflow_research as gr
         return _json(gr.research(a.run_id, a.species, a.phenotypes,
                                  a.max_per_query, a.max_papers,
-                                 verbose=a.verbose))
+                                 verbose=a.verbose,
+                                 temperature=a.temperature,
+                                 repeats=a.repeats))
 
     s.set_defaults(func=_research)
 
@@ -599,11 +604,13 @@ Examples:
     s.add_argument("--dataset", required=True, help="gold TSV (condition<TAB>expected)")
     s.add_argument("--baseline", default="", help="raw gapseq model (default: model.xml)")
     s.add_argument("--curated", default="")
+    s.add_argument("--curated-c", default="",
+                   help="model after fact-guided curation -> C' accuracy")
 
     def _ablation(a):
         import gemflow_ablation
         return _json(gemflow_ablation.ablation(
-            a.run_id, a.kind, a.dataset, a.baseline, a.curated))
+            a.run_id, a.kind, a.dataset, a.baseline, a.curated, a.curated_c))
 
     s.set_defaults(func=_ablation)
 

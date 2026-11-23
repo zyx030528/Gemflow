@@ -24,7 +24,7 @@ def _pick(v: dict, keys) -> dict:
 
 
 def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
-             curated_model: str = "") -> dict:
+             curated_model: str = "", curated_c: str = "") -> dict:
     from gemflow_validate import validate
     d = w._run_dir(run_id)
     gold = Path(gold).expanduser()
@@ -67,10 +67,20 @@ def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
         if det.get("predicted") == bool(expected):
             already += 1
         else:
-            rule = ("R2/R7 add biosynthesis" if expected else "R3 seal product")
+            if expected:
+                rule = "R2/R7 add biosynthesis"
+                cmd = (f"gemflow review {run_id} --kind {kind} "
+                       f"--dataset {gold}  # then add the missing pathway "
+                       f"with evidence")
+            else:
+                rule = "R3 seal product"
+                cmd = (f'gemflow curate {run_id} --operations '
+                       f'\'[{{"op":"seal_exchange","cpd":"{cpd}"}}]\' '
+                       f'--evidence "verified literature fact"')
             fix_targets.append({"condition": cpd, "expected": expected,
                                 "predicted": det.get("predicted"),
-                                "suggested_rule": rule})
+                                "suggested_rule": rule,
+                                "cli_command": cmd})
 
     c_row = {
         "layer": "C_LLM_facts",
@@ -82,6 +92,14 @@ def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
         "fix_targets": fix_targets,
     }
     rows.append(c_row)
+
+    if curated_c:
+        c_path = Path(curated_c).expanduser()
+        if not c_path.exists():
+            raise FileNotFoundError(f"curated-c model not found: {c_path}")
+        c = validate(run_id, str(gold), kind, model_path=str(c_path))
+        rows.append({"layer": "C_prime_after_fact_curation",
+                     "model": str(c_path), **_pick(c, _METRICS)})
 
     out = {"run_id": run_id, "kind": kind, "gold": str(gold), "layers": rows}
     (d / "ablation.json").write_text(json.dumps(
@@ -99,6 +117,8 @@ def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
 
     out["report"] = str(d / "ablation.json")
     out["tsv"] = str(tsv)
-    out["next_step"] = ("apply the fix targets via `gemflow review` + "
-                        "`gemflow curate`, then re-run the ablation")
+    out["next_step"] = (
+        "apply the fix targets via `gemflow review` + `gemflow curate` "
+        "(save as model_curated_*.xml), then re-run with "
+        "--curated-c <that model> to obtain the C' accuracy")
     return out

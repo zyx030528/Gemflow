@@ -144,12 +144,14 @@ def gemflow_analyze(run_id: str, analyses: str = "substrate_screen,auxotrophy_dr
 
 @mcp.tool(description="LLM literature facts via Europe PMC + LLM extraction (no model edits).")
 @envelope
-def gemflow_research(run_id: str, species: str,
+def gemflow_research(run_id: str, species: str = "",
                      phenotypes: str = "auxotrophy,substrate,essential",
-                     max_papers: int = 15, max_per_query: int = 10) -> dict:
+                     max_papers: int = 15, max_per_query: int = 10,
+                     temperature: float = 0.0, repeats: int = 1) -> dict:
     import gemflow_research as gr
     return _jsonable(gr.research(run_id, species, phenotypes, max_per_query,
-                                 max_papers))
+                                 max_papers, temperature=temperature,
+                                 repeats=repeats))
 
 
 @mcp.tool(description="Verify fact PMIDs against Europe PMC (existence + quote consistency).")
@@ -166,13 +168,15 @@ def gemflow_apply_facts(run_id: str) -> dict:
     return _jsonable(gr.apply_facts(run_id))
 
 
-@mcp.tool(description="A/B/C three-layer ablation vs a gold TSV (gapseq -> curated -> LLM facts coverage).")
+@mcp.tool(description="A/B/C three-layer ablation vs a gold TSV (gapseq -> curated -> LLM facts coverage; --curated-c gives C').")
 @envelope
 def gemflow_ablation(run_id: str, kind: str, dataset: str,
-                     baseline: str = "", curated: str = "") -> dict:
+                     baseline: str = "", curated: str = "",
+                     curated_c: str = "") -> dict:
     import gemflow_ablation
     return _jsonable(gemflow_ablation.ablation(
-        run_id, kind, _chk_input(dataset, "gold dataset"), baseline, curated))
+        run_id, kind, _chk_input(dataset, "gold dataset"), baseline, curated,
+        curated_c))
 
 
 @mcp.tool(description="Write report.md and return model/analysis paths.")

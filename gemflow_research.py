@@ -5,18 +5,28 @@
 Pipeline (all deterministic gates, no model edits by the LLM):
 
   research          Europe PMC official REST search -> LLM extracts facts
-                    ONLY from the retrieved abstracts, with PMID + verbatim
-                    quote -> literature_facts.json
-  verify-citations  Europe PMC official REST: PMID exists? title/abstract
-                    consistent with the quote? -> facts_verified.json
-  apply-facts       only verified auxotrophy facts -> expected_auxotrophy.tsv
+                    ONLY from the retrieved abstracts (pmid + verbatim quote),
+                    plus optional 'hypothesis' facts from LLM knowledge that
+                    are NOT applied until verified against retrieved papers
+                    -> literature_facts.json
+  verify-citations  official REST: PMID exists? quote consistent? hypotheses
+                    upgraded only when a retrieved paper mentions both the
+                    species and the target -> facts_verified.json
+  apply-facts       only verified auxotrophy/vitamin facts ->
+                    expected_auxotrophy.tsv
 
-The LLM never edits the model; verified facts feed the deterministic
-validate/revise loop like eggNOG/InterPro evidence.
+Generalization:
+  - --species can be omitted: the run's genome accession is resolved to an
+    organism name via NCBI eutils (official API);
+  - queries try species variants (full name, genus+species) and fall back to
+    phenotype-only searches;
+  - vitamin/cofactor mapping is built from the model itself (discover_nutrients),
+    not a hardcoded list.
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
@@ -28,17 +38,19 @@ from pathlib import Path
 import gemflow_workflow as w
 
 EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+NCBI_EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+
 PHENOTYPE_QUERIES = {
-    "auxotrophy": '{species} AND (TITLE_ABS:auxotroph* OR TITLE_ABS:"amino acid requirement")',
-    "substrate": '{species} AND (TITLE_ABS:"carbon source" OR TITLE_ABS:"sole carbon")',
-    "essential": '{species} AND TITLE_ABS:"essential genes"',
-    "secretion": '{species} AND (TITLE_ABS:secretes OR TITLE_ABS:produces)',
-    "growth_rate": '{species} AND TITLE_ABS:"growth rate"',
+    "auxotrophy": 'TITLE_ABS:auxotroph* OR TITLE_ABS:"amino acid requirement"',
+    "substrate": 'TITLE_ABS:"carbon source" OR TITLE_ABS:"sole carbon"',
+    "essential": 'TITLE_ABS:"essential genes"',
+    "secretion": 'TITLE_ABS:secretes OR TITLE_ABS:produces',
+    "growth_rate": 'TITLE_ABS:"growth rate"',
 }
 
 
 # ---------------------------------------------------------------------------
-# official Europe PMC REST (no key required)
+# HTTP helpers
 # ---------------------------------------------------------------------------
 
 def _open(url: str, timeout: int | None = None):
@@ -48,15 +60,18 @@ def _open(url: str, timeout: int | None = None):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def _get_json(url: str, timeout: int | None = None) -> dict:
+    with _open(url, timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def eupmc_search(query: str, page_size: int = 10,
                  result_type: str = "core") -> list[dict]:
     params = urllib.parse.urlencode({
         "query": query, "format": "json", "pageSize": page_size,
         "resultType": result_type,
     })
-    url = f"{EUROPEPMC}/search?{params}"
-    with _open(url) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    payload = _get_json(f"{EUROPEPMC}/search?{params}")
     out = []
     for item in (payload.get("resultList") or {}).get("result") or []:
         out.append({
@@ -75,10 +90,8 @@ def eupmc_fetch(pmid: str) -> dict | None:
         "query": f'EXT_ID:{urllib.parse.quote(str(pmid))} AND SRC:MED',
         "format": "json", "resultType": "core", "pageSize": 1,
     })
-    url = f"{EUROPEPMC}/search?{params}"
     try:
-        with _open(url) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+        payload = _get_json(f"{EUROPEPMC}/search?{params}")
     except Exception:
         return None
     results = (payload.get("resultList") or {}).get("result") or []
@@ -91,6 +104,24 @@ def eupmc_fetch(pmid: str) -> dict | None:
         "abstract": (r.get("abstractText") or "").strip(),
         "year": r.get("pubYear") or "",
     }
+
+
+def ncbi_organism(accession: str) -> str | None:
+    """Resolve a genome accession to an organism name via NCBI eutils."""
+    try:
+        params = urllib.parse.urlencode({
+            "db": "assembly", "term": accession, "retmode": "json"})
+        payload = _get_json(f"{NCBI_EUTILS}/esearch.fcgi?{params}", timeout=30)
+        ids = (payload.get("esearchresult") or {}).get("idlist") or []
+        if not ids:
+            return None
+        params = urllib.parse.urlencode({
+            "db": "assembly", "id": ids[0], "retmode": "json"})
+        summ = _get_json(f"{NCBI_EUTILS}/esummary.fcgi?{params}", timeout=30)
+        doc = (summ.get("result") or {}).get(ids[0], {})
+        return doc.get("organism") or doc.get("species_name") or None
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -115,12 +146,13 @@ def _load_key() -> str:
     return ""
 
 
-def _llm_json(messages: list[dict], timeout: int | None = None) -> dict:
+def _llm_json(messages: list[dict], timeout: int | None = None,
+              temperature: float = 0.0, seed: int | None = None) -> dict:
     key = _load_key()
-    if not key:
+    if not key or key in ("sk-...", "sk-xxx") or len(key) < 20:
         raise RuntimeError(
-            "no DEEPSEEK_API_KEY; set it or create "
-            "~/.config/gemflow/deepseek.env with DEEPSEEK_API_KEY=...")
+            "no valid DEEPSEEK_API_KEY (found placeholder/empty); set a real "
+            "key in ~/.config/gemflow/deepseek.env or DEEPSEEK_API_KEY")
     url = os.environ.get(
         "GEMFLOW_LLM_URL", "https://api.deepseek.com/v1/chat/completions")
     model = os.environ.get("GEMFLOW_LLM_MODEL", "deepseek-chat")
@@ -128,10 +160,12 @@ def _llm_json(messages: list[dict], timeout: int | None = None) -> dict:
     payload = {
         "model": model,
         "messages": messages,
-        "temperature": 0.0,
+        "temperature": float(temperature),
         "response_format": {"type": "json_object"},
         "stream": False,
     }
+    if seed is not None:
+        payload["seed"] = int(seed)
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json",
@@ -143,8 +177,7 @@ def _llm_json(messages: list[dict], timeout: int | None = None) -> dict:
         hint = ""
         if exc.code in (401, 403):
             hint = ("  Hint: the API key was rejected (invalid/expired) or "
-                    "GEMFLOW_LLM_URL points to a different provider. "
-                    "Test the key with curl before retrying.")
+                    "GEMFLOW_LLM_URL points to a different provider.")
         raise RuntimeError(
             f"LLM API call failed ({url}): HTTP {exc.code}.{hint}") from exc
     except Exception as exc:
@@ -171,34 +204,64 @@ def _parse_json(text: str) -> dict:
 EXTRACT_PROMPT = """You extract microbial phenotype facts from literature abstracts.
 
 Rules:
-1. Only state facts that are EXPLICITLY stated in the abstracts below.
-2. Every fact must carry the pmid of the paper it comes from and a verbatim
-   quote (exact substring of that abstract).
-3. Do not use your own knowledge, do not infer, do not cite papers not listed.
-4. Output JSON: {"facts": [{...}]} with fields:
-   phenotype: one of auxotrophy|substrate|essential|secretion|growth_rate
-   target: the amino acid/substrate/gene/product name (or "" if not applicable)
-   statement: one of auxotroph|prototroph|grows|no_growth|essential|nonessential|produces|does_not_produce
-   condition: medium/condition text or ""
-   value: numeric value for growth_rate (per h) or ""
-   pmid: str, quote: verbatim substring, confidence: high|medium
-5. If nothing is stated, return {"facts": []}.
+1. State only facts EXPLICITLY stated in the abstracts below; each must carry
+   the pmid of its paper and a verbatim quote (exact substring of that abstract).
+2. Additionally you may propose up to 5 hypotheses from your own knowledge:
+   set pmid to "" and source to "hypothesis". Hypotheses are NOT facts; the
+   pipeline will try to verify them against retrieved literature later.
+3. Do not cite papers not listed. Do not invent PMIDs.
+4. Output JSON: {"facts": [{
+   "phenotype": auxotrophy|substrate|essential|secretion|growth_rate,
+   "target": name (amino acid/vitamin/substrate/gene/product) or "",
+   "statement": auxotroph|prototroph|grows|no_growth|essential|nonessential|
+                produces|does_not_produce,
+   "condition": "", "value": "" (numeric for growth_rate),
+   "pmid": "", "quote": "", "source": "paper"|"hypothesis",
+   "confidence": "high"|"medium"|"low"}]}
+5. If nothing is stated and you have no hypotheses, return {"facts": []}.
 
 Species: {species}
 Papers: {papers}"""
 
 
 def extract_facts(papers: list[dict], species: str,
-                  phenotypes: list[str] | None = None) -> list[dict]:
+                  temperature: float = 0.0, seed: int | None = None,
+                  repeats: int = 1) -> tuple[list[dict], list[str]]:
     if not papers:
-        return []
+        return [], []
     papers_json = json.dumps(papers, ensure_ascii=False)
-    # str.format would choke on the JSON braces in the prompt; use replace.
     prompt = (EXTRACT_PROMPT.replace("{species}", species)
               .replace("{papers}", papers_json[:60000]))
-    out = _llm_json([{"role": "user", "content": prompt}])
-    facts = out.get("facts") or []
-    return [f for f in facts if f.get("pmid")]
+    seen, errors = [], []
+    for i in range(max(1, repeats)):
+        try:
+            out = _llm_json(
+                [{"role": "user", "content": prompt}],
+                temperature=temperature,
+                seed=seed if seed is not None else (i if repeats > 1 else None))
+        except Exception as exc:
+            errors.append(str(exc))
+            continue
+        facts = out.get("facts") or []
+        seen.extend(f for f in facts if f.get("pmid")
+                    or f.get("source") == "hypothesis")
+        if repeats == 1:
+            break
+    if repeats > 1:
+        # majority consensus over (phenotype, target, statement, pmid)
+        counts: dict[tuple, list] = {}
+        for f in seen:
+            key = (f.get("phenotype"), f.get("target"), f.get("statement"),
+                   f.get("pmid"), f.get("source"))
+            counts.setdefault(key, [0, f])[0] += 1
+        thr = math.ceil(repeats / 2)
+        seen = []
+        for cnt, f in counts.values():
+            if cnt >= thr:
+                f = dict(f)
+                f["agreement"] = f"{cnt}/{repeats}"
+                seen.append(f)
+    return seen, errors
 
 
 # ---------------------------------------------------------------------------
@@ -209,34 +272,65 @@ def _facts_path(run_id: str) -> Path:
     return w._run_dir(run_id) / "literature_facts.json"
 
 
-def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,essential",
+def _species_variants(species: str) -> list[str]:
+    out, toks = [], [t for t in species.split() if t]
+    if toks:
+        out.append(" ".join(toks))
+    if len(toks) >= 2:
+        out.append(" ".join(toks[:2]))
+    if len(toks) >= 3 and toks[0].lower() in ("escherichia", "bacillus"):
+        out.append(" ".join(toks[:3]))
+    return list(dict.fromkeys(out))
+
+
+def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,substrate,essential",
              max_per_query: int = 10, max_papers: int = 15,
-             include_secretion: bool = False, verbose: bool = False) -> dict:
-    w._run_dir(run_id)
+             include_secretion: bool = False, verbose: bool = False,
+             temperature: float = 0.0, repeats: int = 1) -> dict:
+    d = w._run_dir(run_id)
+    if not species:
+        try:
+            accession = (w._load_state(run_id).get("genome_id") or "")
+            species = ncbi_organism(accession) or ""
+        except Exception:
+            species = ""
+        if not species:
+            raise ValueError(
+                "no species given and the run's accession could not be "
+                "resolved via NCBI; pass --species")
+        if verbose:
+            print(f"[research] species resolved from genome: {species}",
+                  flush=True)
     wanted = [p.strip() for p in phenotypes.split(",") if p.strip()]
     if include_secretion:
-        wanted.append("secretion")
-        wanted.append("growth_rate")
+        wanted += ["secretion", "growth_rate"]
+
     papers, seen, errors = [], set(), []
+    variants = _species_variants(species)
     for pheno in wanted:
-        q = PHENOTYPE_QUERIES.get(pheno)
-        if not q:
+        terms = PHENOTYPE_QUERIES.get(pheno)
+        if not terms:
             continue
-        query = q.format(species=species)
-        if verbose:
-            print(f"[research] Europe PMC query: {query}", flush=True)
-        hits = []
-        for attempt in range(3):
-            try:
-                hits = eupmc_search(query, page_size=max_per_query)
+        hits: list[dict] = []
+        queries = [f'TITLE_ABS:"{v}" AND ({terms})' for v in variants]
+        queries += [f'"{v}" AND ({terms})' for v in variants]
+        queries += [terms]  # phenotype-only fallback
+        for query in queries:
+            if verbose:
+                print(f"[research] Europe PMC query: {query}", flush=True)
+            for attempt in range(3):
+                try:
+                    hits = eupmc_search(query, page_size=max_per_query)
+                    break
+                except Exception as exc:
+                    if verbose:
+                        print(f"[research] retry {attempt + 1} after "
+                              f"{type(exc).__name__}: {exc}", flush=True)
+                    time.sleep(2.0 * (attempt + 1))
+            if hits:
                 break
-            except Exception as exc:
-                if verbose:
-                    print(f"[research] retry {attempt + 1} after "
-                          f"{type(exc).__name__}: {exc}", flush=True)
-                time.sleep(2.0 * (attempt + 1))
         if not hits:
-            errors.append(f"{pheno}: search failed or empty")
+            errors.append(f"{pheno}: no hits for any query variant")
             continue
         for p in hits:
             key = p["pmid"] or p["pmcid"] or p["title"]
@@ -248,19 +342,17 @@ def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,
             break
         time.sleep(0.3)  # be polite to the official API
     papers = papers[:max_papers]
-    # core results sometimes still miss an abstract; fetch it explicitly.
+
     for p in papers:
         if len(p.get("abstract") or "") < 40 and p.get("pmid"):
             meta = eupmc_fetch(p["pmid"])
             if meta and meta.get("abstract"):
                 p["abstract"] = meta["abstract"]
-    usable = [p for p in papers if len(p.get("abstract") or "") >= 40]
+    papers = [p for p in papers if len(p.get("abstract") or "") >= 40]
     if verbose:
-        print(f"[research] {len(usable)}/{len(papers)} papers with usable "
-              f"abstract", flush=True)
-    papers = usable
+        print(f"[research] {len(papers)} papers with usable abstract",
+              flush=True)
     if not papers:
-        errors.append("no usable abstracts after retrieval")
         record = {"run_id": run_id, "species": species, "phenotypes": wanted,
                   "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                   "n_papers": 0, "papers": [], "facts": [], "errors": errors}
@@ -268,26 +360,27 @@ def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,
                                                   indent=2), encoding="utf-8")
         return {"run_id": run_id, "species": species, "n_papers": 0,
                 "n_facts": 0, "errors": errors, "facts": [],
-                "next_step": "retry with different --species or phenotypes"}
+                "next_step": "retry with a different species or phenotype"}
+
     if verbose:
-        print(f"[research] {len(papers)} papers; calling LLM extraction",
-              flush=True)
-    facts = extract_facts(papers, species)
+        print("[research] calling LLM extraction", flush=True)
+    facts, llm_errors = extract_facts(papers, species, temperature=temperature,
+                                      repeats=repeats)
+    errors += llm_errors
     record = {
         "run_id": run_id, "species": species, "phenotypes": wanted,
         "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "n_papers": len(papers),
-        "papers": papers,
-        "facts": facts,
-        "errors": errors,
+        "n_papers": len(papers), "papers": papers, "facts": facts,
+        "errors": errors, "temperature": temperature, "repeats": repeats,
     }
     _facts_path(run_id).write_text(json.dumps(record, ensure_ascii=False,
                                               indent=2), encoding="utf-8")
     return {
         "run_id": run_id, "species": species,
         "n_papers": len(papers), "n_facts": len(facts),
-        "errors": errors,
-        "facts": facts,
+        "n_paper_facts": sum(1 for f in facts if f.get("pmid")),
+        "n_hypotheses": sum(1 for f in facts if not f.get("pmid")),
+        "errors": errors, "facts": facts,
         "next_step": "gemflow verify-citations RUN_ID",
     }
 
@@ -297,22 +390,51 @@ def verify_citations(run_id: str) -> dict:
     if not path.exists():
         raise FileNotFoundError(f"{path}; run `gemflow research` first")
     record = json.loads(path.read_text(encoding="utf-8"))
+    species = record.get("species") or ""
     facts = record.get("facts") or []
     checked = []
     for f in facts:
         pmid = str(f.get("pmid") or "")
         quote = (f.get("quote") or "").strip()
-        meta = eupmc_fetch(pmid)
-        if meta is None:
-            status = "not_found"
-        else:
-            hay = re.sub(r"\s+", " ", (meta["title"] + " " +
-                                       meta["abstract"]).lower())
-            needle = re.sub(r"\s+", " ", quote.lower())
-            status = "ok" if (not quote or needle[:60] in hay) else "quote_mismatch"
-        checked.append({**f, "citation_status": status,
-                        "citation_title": (meta or {}).get("title", ""),
-                        "citation_year": (meta or {}).get("year", "")})
+        if pmid:
+            meta = eupmc_fetch(pmid)
+            if meta is None:
+                status = "not_found"
+                f = {**f, "citation_status": status}
+            else:
+                hay = re.sub(r"\s+", " ", (meta["title"] + " " +
+                                           meta["abstract"]).lower())
+                needle = re.sub(r"\s+", " ", quote.lower())
+                status = "ok" if (not quote or needle[:60] in hay) \
+                    else "quote_mismatch"
+                f = {**f, "citation_status": status,
+                     "citation_title": meta["title"],
+                     "citation_year": meta["year"]}
+        else:  # hypothesis: verify a paper mentions species + target
+            target = str(f.get("target") or "")
+            hits = []
+            try:
+                hits = eupmc_search(
+                    f'TITLE_ABS:"{species}" AND TITLE_ABS:"{target}"',
+                    page_size=3)
+            except Exception:
+                hits = []
+            mentions = [h for h in hits
+                        if target.lower() in
+                        ((h.get("title") or "") + " " +
+                         (h.get("abstract") or "")).lower()]
+            if mentions:
+                h = mentions[0]
+                f = {**f, "pmid": h["pmid"], "quote": "",
+                     "citation_status": "ok",
+                     "citation_title": h["title"],
+                     "citation_year": h["year"],
+                     "derived": "hypothesis_verified"}
+                status = "ok"
+            else:
+                status = "not_found"
+                f = {**f, "citation_status": status}
+        checked.append(f)
     verified = [c for c in checked if c["citation_status"] == "ok"]
     out = {
         "run_id": run_id, "n_facts": len(checked), "n_verified": len(verified),
@@ -323,7 +445,7 @@ def verify_citations(run_id: str) -> dict:
     }
     (w._run_dir(run_id) / "facts_verified.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
-    out["next_step"] = "gemflow apply-facts RUN_ID (only verified auxotrophy facts are applied)"
+    out["next_step"] = "gemflow apply-facts RUN_ID"
     return out
 
 
@@ -340,11 +462,34 @@ _AA_MAP = {
 }
 
 
+def _name_key(s: str) -> str:
+    return re.sub(r"\s*\(.*?\)", "", s or "").strip().lower()
+
+
+def _nutrient_map(run_id: str) -> dict[str, str]:
+    """Build name -> cpd from the model itself (vitamins/cofactors/nucleosides)."""
+    out: dict[str, str] = {}
+    try:
+        import cobra
+        from gemflow.core.analysis import discover_nutrients
+        d = w._run_dir(run_id)
+        curated = sorted(d.glob("model_curated_*.xml"))
+        path = curated[-1] if curated else d / "model.xml"
+        model = cobra.io.read_sbml_model(str(path))
+        for item in discover_nutrients(model):
+            out[_name_key(item["name"])] = item["cpd"]
+            out[item["name"].lower()] = item["cpd"]
+    except Exception:
+        pass
+    return out
+
+
 def apply_facts(run_id: str) -> dict:
     vpath = w._run_dir(run_id) / "facts_verified.json"
     if not vpath.exists():
         raise FileNotFoundError(f"{vpath}; run `gemflow verify-citations` first")
     out = json.loads(vpath.read_text(encoding="utf-8"))
+    nutrient_map = _nutrient_map(run_id)
     rows, applied, skipped = [], [], []
     for f in out.get("facts") or []:
         if f.get("citation_status") != "ok":
@@ -353,7 +498,8 @@ def apply_facts(run_id: str) -> dict:
             skipped.append(f)
             continue
         name = str(f.get("target") or "").strip().lower()
-        cpd = _AA_MAP.get(name)
+        cpd = _AA_MAP.get(name) or nutrient_map.get(_name_key(name)) \
+            or nutrient_map.get(name)
         if not cpd:
             skipped.append(f)
             continue
