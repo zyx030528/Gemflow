@@ -1308,13 +1308,20 @@ def build_run(run_id: str, medium: str = "", memote: bool = False,
         state["config_path"] = str(cfg_path)
         _save_state(run_id, state)
 
+    auto_analyzed = False
     while True:
         st = status_run(run_id)
         if st.get("failed_stages"):
             raise RuntimeError(f"gapseq failed: {st['failed_stages']}")
         if (d / "stage_fill.done").exists() and (d / "model.xml").exists():
             break
-        if _read_pause(d):
+        pause = _read_pause(d)
+        if pause:
+            if pause == "fill":
+                # continue_run(fill) runs the analyze stage itself
+                continue_run(run_id, {})
+                auto_analyzed = True
+                break
             continue_run(run_id, {})
         elif not st.get("running"):
             start_run(run_id, skip_question=True)
@@ -1325,7 +1332,7 @@ def build_run(run_id: str, medium: str = "", memote: bool = False,
 
     result = {"run_id": run_id, "model": str(d / "model.xml"),
               "stages": status_run(run_id).get("stages")}
-    if analyze:
+    if analyze and not auto_analyzed:
         result["analysis"] = analyze_run(run_id)
     if memote:
         try:
