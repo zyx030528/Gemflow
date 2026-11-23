@@ -142,6 +142,30 @@ def gemflow_analyze(run_id: str, analyses: str = "substrate_screen,auxotrophy_dr
     return _jsonable(w.analyze_run(run_id, wanted))
 
 
+@mcp.tool(description="LLM literature facts via Europe PMC + LLM extraction (no model edits).")
+@envelope
+def gemflow_research(run_id: str, species: str,
+                     phenotypes: str = "auxotrophy,substrate,essential",
+                     max_papers: int = 15, max_per_query: int = 10) -> dict:
+    import gemflow_research as gr
+    return _jsonable(gr.research(run_id, species, phenotypes, max_per_query,
+                                 max_papers))
+
+
+@mcp.tool(description="Verify fact PMIDs against Europe PMC (existence + quote consistency).")
+@envelope
+def gemflow_verify_citations(run_id: str) -> dict:
+    import gemflow_research as gr
+    return _jsonable(gr.verify_citations(run_id))
+
+
+@mcp.tool(description="Import only verified auxotrophy facts into expected_auxotrophy.tsv.")
+@envelope
+def gemflow_apply_facts(run_id: str) -> dict:
+    import gemflow_research as gr
+    return _jsonable(gr.apply_facts(run_id))
+
+
 @mcp.tool(description="Write report.md and return model/analysis paths.")
 @envelope
 def gemflow_report(run_id: str) -> dict:

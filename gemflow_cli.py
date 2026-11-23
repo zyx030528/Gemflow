@@ -557,6 +557,39 @@ Examples:
 
     s.set_defaults(func=_all)
 
+    s = sub.add_parser("research", help="LLM literature facts via Europe PMC + LLM (no model edits)")
+    s.add_argument("run_id")
+    s.add_argument("--species", required=True,
+                   help='species name for queries, e.g. "Escherichia coli K-12 MG1655"')
+    s.add_argument("--phenotypes", default="auxotrophy,substrate,essential")
+    s.add_argument("--max-per-query", type=int, default=10)
+    s.add_argument("--max-papers", type=int, default=15)
+
+    def _research(a):
+        import gemflow_research as gr
+        return _json(gr.research(a.run_id, a.species, a.phenotypes,
+                                 a.max_per_query, a.max_papers))
+
+    s.set_defaults(func=_research)
+
+    s = sub.add_parser("verify-citations", help="check fact PMIDs against Europe PMC (existence + quote)")
+    s.add_argument("run_id")
+
+    def _verify_citations(a):
+        import gemflow_research as gr
+        return _json(gr.verify_citations(a.run_id))
+
+    s.set_defaults(func=_verify_citations)
+
+    s = sub.add_parser("apply-facts", help="import only verified auxotrophy facts into expected_auxotrophy.tsv")
+    s.add_argument("run_id")
+
+    def _apply_facts(a):
+        import gemflow_research as gr
+        return _json(gr.apply_facts(a.run_id))
+
+    s.set_defaults(func=_apply_facts)
+
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))
 
