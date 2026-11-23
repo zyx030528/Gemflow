@@ -323,7 +323,7 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
              max_per_query: int = 10, max_papers: int = 15,
              include_secretion: bool = False, verbose: bool = False,
              temperature: float = 0.0, repeats: int = 1,
-             replace: bool = False) -> dict:
+             replace: bool = False, substrates: str = "") -> dict:
     d = w._run_dir(run_id)
     if not species:
         accession = _accession_for_run(run_id)
@@ -343,37 +343,47 @@ def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,subst
 
     papers, seen, errors = [], set(), []
     variants = _species_variants(species)
+    substrate_list = [s.strip() for s in substrates.split(",") if s.strip()]
     for pheno in wanted:
         terms = PHENOTYPE_QUERIES.get(pheno)
         if not terms:
             continue
+        if pheno == "substrate" and substrate_list:
+            # targeted mode: one query per substrate the model likely has
+            queries = []
+            for sub in substrate_list:
+                queries += [f'TITLE_ABS:"{v}" AND TITLE_ABS:"{sub}"'
+                            for v in variants]
+                queries += [f'"{v}" AND "{sub}"' for v in variants]
+        else:
+            queries = [f'TITLE_ABS:"{v}" AND ({terms})' for v in variants]
+            queries += [f'"{v}" AND ({terms})' for v in variants]
+            queries += [terms]  # phenotype-only fallback
         hits: list[dict] = []
-        queries = [f'TITLE_ABS:"{v}" AND ({terms})' for v in variants]
-        queries += [f'"{v}" AND ({terms})' for v in variants]
-        queries += [terms]  # phenotype-only fallback
         for query in queries:
             if verbose:
                 print(f"[research] Europe PMC query: {query}", flush=True)
+            got: list[dict] = []
             for attempt in range(3):
                 try:
-                    hits = eupmc_search(query, page_size=max_per_query)
+                    got = eupmc_search(query, page_size=max_per_query)
                     break
                 except Exception as exc:
                     if verbose:
                         print(f"[research] retry {attempt + 1} after "
                               f"{type(exc).__name__}: {exc}", flush=True)
                     time.sleep(2.0 * (attempt + 1))
-            if hits:
+            for p in got:
+                key = p["pmid"] or p["pmcid"] or p["title"]
+                if key not in seen:
+                    seen.add(key)
+                    hits.append(p)
+            if len(hits) >= max_per_query:
                 break
         if not hits:
             errors.append(f"{pheno}: no hits for any query variant")
             continue
-        for p in hits:
-            key = p["pmid"] or p["pmcid"] or p["title"]
-            if key in seen:
-                continue
-            seen.add(key)
-            papers.append(p)
+        papers.extend(hits)
         if len(papers) >= max_papers:
             break
         time.sleep(0.3)  # be polite to the official API
@@ -789,6 +799,9 @@ def apply_facts(run_id: str, strict: bool = True,
         "run_id": run_id, "n_applied": len(applied),
         "applied_by_kind": per_kind,
         "n_skipped": len(skipped), "skipped_by_reason": reason_counts,
+        "unmapped_targets": sorted({str(s.get("target") or "")
+                                    for s in skipped
+                                    if s.get("skip_reason") == "unmapped_target"}),
         "datasets": files, "applied": applied, "skipped": skipped,
         "empty_datasets": empty,
         "next_step": "gemflow validate RUN_ID --kind <kind> --dataset "

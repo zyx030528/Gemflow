@@ -148,11 +148,12 @@ def gemflow_research(run_id: str, species: str = "",
                      phenotypes: str = "auxotrophy,substrate,essential",
                      max_papers: int = 15, max_per_query: int = 10,
                      temperature: float = 0.0, repeats: int = 1,
-                     replace: bool = False) -> dict:
+                     replace: bool = False, substrates: str = "") -> dict:
     import gemflow_research as gr
     return _jsonable(gr.research(run_id, species, phenotypes, max_per_query,
                                  max_papers, temperature=temperature,
-                                 repeats=repeats, replace=replace))
+                                 repeats=repeats, replace=replace,
+                                 substrates=substrates))
 
 
 @mcp.tool(description="Verify fact PMIDs against Europe PMC (existence + quote consistency).")

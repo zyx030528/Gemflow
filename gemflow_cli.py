@@ -569,6 +569,8 @@ Examples:
                    help="LLM sampling repeats for consensus (report variance)")
     s.add_argument("--replace", action="store_true",
                    help="replace previous literature_facts.json instead of merging")
+    s.add_argument("--substrates", default="",
+                   help="targeted substrate queries, e.g. glucose,acetate,glycerol")
     s.add_argument("-v", "--verbose", action="store_true")
 
     def _research(a):
@@ -577,7 +579,8 @@ Examples:
                                  a.max_per_query, a.max_papers,
                                  verbose=a.verbose,
                                  temperature=a.temperature,
-                                 repeats=a.repeats, replace=a.replace))
+                                 repeats=a.repeats, replace=a.replace,
+                                 substrates=a.substrates))
 
     s.set_defaults(func=_research)
 
