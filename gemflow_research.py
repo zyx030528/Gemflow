@@ -29,11 +29,11 @@ import gemflow_workflow as w
 
 EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 PHENOTYPE_QUERIES = {
-    "auxotrophy": "{species} AND (auxotroph* OR \"amino acid\" requirement)",
-    "substrate": "{species} AND (growth substrate OR carbon source)",
-    "essential": "{species} AND (essential gene OR knockout)",
-    "secretion": "{species} AND (secretes OR produces acetate OR methane OR hydrogen)",
-    "growth_rate": "{species} AND growth rate",
+    "auxotrophy": '{species} AND (TITLE_ABS:auxotroph* OR TITLE_ABS:"amino acid requirement")',
+    "substrate": '{species} AND (TITLE_ABS:"carbon source" OR TITLE_ABS:"sole carbon")',
+    "essential": '{species} AND TITLE_ABS:"essential genes"',
+    "secretion": '{species} AND (TITLE_ABS:secretes OR TITLE_ABS:produces)',
+    "growth_rate": '{species} AND TITLE_ABS:"growth rate"',
 }
 
 
@@ -48,10 +48,11 @@ def _open(url: str, timeout: int | None = None):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
-def eupmc_search(query: str, page_size: int = 10) -> list[dict]:
+def eupmc_search(query: str, page_size: int = 10,
+                 result_type: str = "core") -> list[dict]:
     params = urllib.parse.urlencode({
         "query": query, "format": "json", "pageSize": page_size,
-        "resultType": "lite",
+        "resultType": result_type,
     })
     url = f"{EUROPEPMC}/search?{params}"
     with _open(url) as resp:
@@ -247,6 +248,27 @@ def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,
             break
         time.sleep(0.3)  # be polite to the official API
     papers = papers[:max_papers]
+    # core results sometimes still miss an abstract; fetch it explicitly.
+    for p in papers:
+        if len(p.get("abstract") or "") < 40 and p.get("pmid"):
+            meta = eupmc_fetch(p["pmid"])
+            if meta and meta.get("abstract"):
+                p["abstract"] = meta["abstract"]
+    usable = [p for p in papers if len(p.get("abstract") or "") >= 40]
+    if verbose:
+        print(f"[research] {len(usable)}/{len(papers)} papers with usable "
+              f"abstract", flush=True)
+    papers = usable
+    if not papers:
+        errors.append("no usable abstracts after retrieval")
+        record = {"run_id": run_id, "species": species, "phenotypes": wanted,
+                  "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                  "n_papers": 0, "papers": [], "facts": [], "errors": errors}
+        _facts_path(run_id).write_text(json.dumps(record, ensure_ascii=False,
+                                                  indent=2), encoding="utf-8")
+        return {"run_id": run_id, "species": species, "n_papers": 0,
+                "n_facts": 0, "errors": errors, "facts": [],
+                "next_step": "retry with different --species or phenotypes"}
     if verbose:
         print(f"[research] {len(papers)} papers; calling LLM extraction",
               flush=True)
