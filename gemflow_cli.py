@@ -22,13 +22,11 @@ def build_parser():
     epilog = """\
 Quick start
 -----------
-  gemflow pipeline GCF_000009045.1 --domain-hint Bacteria \
-    --profile heterotroph_glucose --threads 16 --memote
-  gemflow run GCF_000009045.1 --domain-hint Bacteria
-  gemflow init GCF_000009045.1 --domain-hint Bacteria
-  gemflow configure RUN_ID --domain Bacteria --profile heterotroph_glucose
-  gemflow start RUN_ID
-  gemflow status RUN_ID
+  gemflow run genome.fna -d Bacteria -e -i -v      # find + annotate, stop
+  gemflow revise RUN_ID --rxn-file fixes.txt --apply 1
+  gemflow build RUN_ID --medium McA.csv --memote   # draft -> fill -> analyze
+  gemflow all genome.fna -e -i --revise --memote   # full auto chain
+  gemflow status RUN_ID / logs / cancel
 
 Interactive stages
 ------------------
@@ -453,19 +451,111 @@ Examples:
         a.genome, a.domain_hint, a.profile, a.bitscore, a.pathways,
         a.medium, a.threads, a.auto_promote, a.auto_analyze)))
 
-    s = sub.add_parser("run", help="interactive full run: defaults + Y/n + key=value overrides")
+    s = sub.add_parser("run", help="one-line: find (+optional eggNOG/InterPro) and stop")
     s.add_argument("genome")
-    s.add_argument("--run-id", default="", help="default: input file stem")
-    s.add_argument("--domain-hint", default="")
-    s.add_argument("--yes", action="store_true", help="accept all defaults without asking")
-    s.add_argument("--poll", type=float, default=30.0, help="seconds between status polls")
+    s.add_argument("--run-id", default="")
+    s.add_argument("-d", "--domain-hint", default="")
+    s.add_argument("-p", "--profile", default="")
+    s.add_argument("-t", "--threads", type=int, default=0)
+    s.add_argument("-b", "--bitscore", type=int, default=200)
+    s.add_argument("--pathways", default="all")
+    s.add_argument("--medium", default="auto")
+    s.add_argument("-e", "--eggnog", action="store_true",
+                   help="annotate with official eggNOG-mapper after find")
+    s.add_argument("-i", "--interpro", action="store_true",
+                   help="annotate with official InterProScan after find")
+    s.add_argument("--eggnog-data", default="",
+                   help="eggNOG data dir (default: $GEMFLOW_DATA/eggnog)")
+    s.add_argument("--interpro-env", default="")
+    s.add_argument("--interpro-apps", default="")
+    s.add_argument("--stop", choices=["find", "draft", "medium", "fill"],
+                   default="find", help="stage to stop after (default find)")
+    s.add_argument("-v", "--verbose", action="count", default=0,
+                   help="-v info / -vv debug; default: only the final JSON")
+    s.add_argument("-q", "--quiet", action="store_true")
+    s.add_argument("--poll", type=float, default=10.0)
 
     def _run(a):
-        import gemflow_run
-        return _json(gemflow_run.run_interactive(
-            a.genome, a.run_id, a.domain_hint, a.yes, poll_interval=a.poll))
+        return _json(w.run_one_line(
+            a.genome, domain_hint=a.domain_hint, profile=a.profile,
+            threads=a.threads, bitscore=a.bitscore, pathways=a.pathways,
+            medium=a.medium, run_id=a.run_id, eggnog=a.eggnog,
+            interpro=a.interpro, stop=a.stop, verbose=a.verbose,
+            poll=a.poll, eggnog_data=a.eggnog_data,
+            interpro_env=a.interpro_env, interpro_apps=a.interpro_apps))
 
     s.set_defaults(func=_run)
+
+    s = sub.add_parser("revise", help="annotation-driven pre-draft correction")
+    s.add_argument("run_id")
+    s.add_argument("--rxns", default="", help="comma-separated rxn ids")
+    s.add_argument("--rxn-file", default="", help="one rxn/KO/EC/name per line")
+    s.add_argument("--apply", type=int, default=0, choices=[0, 1],
+                   help="0 report only (default) / 1 apply and draft")
+    s.add_argument("--evalue", type=float, default=1e-10)
+    s.add_argument("--pident", type=float, default=30.0)
+    s.add_argument("--qcov", type=float, default=75.0)
+    s.add_argument("--scov", type=float, default=70.0)
+    s.add_argument("--threshold", type=float, default=200.0)
+
+    def _revise(a):
+        import gemflow_revise
+        return _json(gemflow_revise.revise(
+            a.run_id,
+            rxns=[x.strip() for x in a.rxns.split(",") if x.strip()] or None,
+            rxn_file=a.rxn_file, apply_level=a.apply, evalue=a.evalue,
+            pident=a.pident, qcov=a.qcov, scov=a.scov,
+            threshold=a.threshold))
+
+    s.set_defaults(func=_revise)
+
+    s = sub.add_parser("build", help="continue: draft -> medium -> fill -> analyze")
+    s.add_argument("run_id")
+    s.add_argument("--medium", default="")
+    s.add_argument("--memote", action="store_true")
+    s.add_argument("--no-analyze", action="store_true")
+    s.add_argument("-v", "--verbose", action="count", default=0)
+    s.add_argument("--poll", type=float, default=10.0)
+
+    def _build(a):
+        return _json(w.build_run(
+            a.run_id, medium=a.medium, memote=a.memote,
+            analyze=not a.no_analyze, poll=a.poll, verbose=a.verbose))
+
+    s.set_defaults(func=_build)
+
+    s = sub.add_parser("all", help="full-auto: find -> annotate -> revise -> fill -> analyze")
+    s.add_argument("genome")
+    s.add_argument("--run-id", default="")
+    s.add_argument("-d", "--domain-hint", default="")
+    s.add_argument("-p", "--profile", default="")
+    s.add_argument("-t", "--threads", type=int, default=0)
+    s.add_argument("-b", "--bitscore", type=int, default=200)
+    s.add_argument("--pathways", default="all")
+    s.add_argument("--medium", default="auto")
+    s.add_argument("-e", "--eggnog", action="store_true")
+    s.add_argument("-i", "--interpro", action="store_true")
+    s.add_argument("--eggnog-data", default="")
+    s.add_argument("--interpro-env", default="")
+    s.add_argument("--interpro-apps", default="")
+    s.add_argument("--revise", action="store_true",
+                   help="auto-apply evidence-supported corrections")
+    s.add_argument("--memote", action="store_true")
+    s.add_argument("--community", default="")
+    s.add_argument("-v", "--verbose", action="count", default=0)
+    s.add_argument("--poll", type=float, default=10.0)
+
+    def _all(a):
+        return _json(w.all_run(
+            a.genome, domain_hint=a.domain_hint, profile=a.profile,
+            threads=a.threads, bitscore=a.bitscore, pathways=a.pathways,
+            medium=a.medium, run_id=a.run_id, eggnog=a.eggnog,
+            interpro=a.interpro, revise=a.revise, memote=a.memote,
+            community_config=a.community, verbose=a.verbose, poll=a.poll,
+            eggnog_data=a.eggnog_data, interpro_env=a.interpro_env,
+            interpro_apps=a.interpro_apps))
+
+    s.set_defaults(func=_all)
 
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))

@@ -1191,6 +1191,176 @@ def pipeline_run(genome: str, domain_hint: str = "", profile: str = "",
     return result
 
 
+def _wait_pause(run_id: str, expect: str, poll: float, verbose: int) -> dict:
+    d = _run_dir(run_id)
+    while True:
+        st = status_run(run_id)
+        if st.get("failed_stages"):
+            raise RuntimeError(
+                f"gapseq failed: {st['failed_stages']}; "
+                f"see {d / 'logs' / (st['failed_stages'][0] + '.log')}")
+        pause = _read_pause(d)
+        if (d / f"stage_{expect}.done").exists() and pause == expect:
+            return st
+        if verbose >= 1:
+            print(f"[run] stages={st['stages']} pause={pause!r}", flush=True)
+        time.sleep(max(1.0, float(poll)))
+
+
+def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
+                 threads: int = 0, bitscore: int = 200, pathways: str = "all",
+                 medium: str = "auto", run_id: str = "", eggnog: bool = False,
+                 interpro: bool = False, stop: str = "find",
+                 verbose: int = 0, poll: float = 10.0,
+                 eggnog_data: str = "", interpro_env: str = "",
+                 interpro_apps: str = "") -> dict:
+    """One-line, non-interactive `run`.
+
+    Runs find (+find-transport) and stops at `--stop` (default find),
+    optionally annotating with the official eggNOG / InterProScan CLIs.
+    """
+    init = init_run(genome, domain_hint, run_id)
+    rid = init["run_id"]
+    domain = domain_hint or init.get("domain") or "auto"
+    prof = profile or init.get("suggested_profile") or ""
+    configure_run(rid, domain=domain, bitscore=bitscore, pathways=pathways,
+                  medium=medium, threads=threads, profile=prof,
+                  interactive=True)
+    start_run(rid, skip_question=True)
+    st = _wait_pause(rid, "find", poll, verbose)
+
+    annotations = {}
+    if eggnog:
+        from gemflow_annotate import run_eggnog
+        annotations["eggnog"] = run_eggnog(
+            rid, threads=threads, data_dir=eggnog_data, verbose=verbose)
+    if interpro:
+        from gemflow_annotate import run_interpro
+        annotations["interpro"] = run_interpro(
+            rid, threads=threads, apps=interpro_apps, verbose=verbose)
+
+    d = _run_dir(rid)
+    gid = _load_state(rid).get("genome_id") or Path(init["genome_path"]).stem
+    tables = {
+        "reactions": str(next((p for p in d.glob("*-all-Reactions.tbl")), "")),
+        "pathways": str(next((p for p in d.glob("*-all-Pathways.tbl")), "")),
+        "transporters": str(next((p for p in d.glob("*-Transporter.tbl")), "")),
+        "orfs": str(next((p for p in d.glob("*-all-ORFs.tbl")), "")),
+    }
+    out = {
+        "run_id": rid,
+        "stage": "find",
+        "tables": tables,
+        "annotations": annotations,
+        "stages": st.get("stages"),
+    }
+    if stop == "find":
+        out["status"] = "find_done"
+        out["next_step"] = ("gemflow revise %s [--rxns ...|--rxn-file ...] "
+                            "[--apply 0|1]" % rid)
+        return out
+
+    target = {"draft": "draft", "medium": "medium", "fill": "fill"}[stop]
+    while True:
+        d = _run_dir(rid)
+        stt = status_run(rid)
+        if stt.get("failed_stages"):
+            raise RuntimeError(f"gapseq failed: {stt['failed_stages']}")
+        if (d / f"stage_{target}.done").exists():
+            break
+        if _read_pause(d):
+            continue_run(rid, {})
+        elif not stt.get("running"):
+            start_run(rid, skip_question=True)
+        if verbose >= 1:
+            print(f"[run] stages={stt['stages']} pause={_read_pause(d)!r}",
+                  flush=True)
+        time.sleep(max(1.0, float(poll)))
+    out["stage"] = target
+    out["stages"] = status_run(rid).get("stages")
+    out["status"] = f"{target}_done"
+    if target == "fill":
+        out["model"] = str(d / "model.xml")
+        out["next_step"] = "gemflow analyze / memote / report"
+    else:
+        out["next_step"] = f"gemflow build {rid} (continue to fill)"
+    return out
+
+
+def build_run(run_id: str, medium: str = "", memote: bool = False,
+              analyze: bool = True, poll: float = 10.0,
+              verbose: int = 0) -> dict:
+    """Continue a run through draft -> medium -> fill, then analyze/report."""
+    d = _run_dir(run_id)
+    state = _load_state(run_id)
+    cfg = dict(state.get("config") or {})
+    if medium:
+        src = Path(medium).expanduser()
+        if not src.exists():
+            raise ValueError(f"medium not found: {src}")
+        dst = d / "medium.csv"
+        shutil.copyfile(src, dst)
+        cfg["medium"] = _wsl_path(dst)
+        cfg_path = d / "gapseq_config.yaml"
+        cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False,
+                                           allow_unicode=True), encoding="utf-8")
+        state["config"] = cfg
+        state["config_path"] = str(cfg_path)
+        _save_state(run_id, state)
+
+    while True:
+        st = status_run(run_id)
+        if st.get("failed_stages"):
+            raise RuntimeError(f"gapseq failed: {st['failed_stages']}")
+        if (d / "stage_fill.done").exists() and (d / "model.xml").exists():
+            break
+        if _read_pause(d):
+            continue_run(run_id, {})
+        elif not st.get("running"):
+            start_run(run_id, skip_question=True)
+        if verbose >= 1:
+            print(f"[build] stages={st['stages']} pause={_read_pause(d)!r}",
+                  flush=True)
+        time.sleep(max(1.0, float(poll)))
+
+    result = {"run_id": run_id, "model": str(d / "model.xml"),
+              "stages": status_run(run_id).get("stages")}
+    if analyze:
+        result["analysis"] = analyze_run(run_id)
+    if memote:
+        try:
+            import gemflow_memote
+            result["memote"] = gemflow_memote.run_memote(run_id)
+        except Exception as exc:
+            result["memote_error"] = f"{type(exc).__name__}: {exc}"
+    result["report"] = report_run(run_id)
+    return result
+
+
+def all_run(genome: str, domain_hint: str = "", profile: str = "",
+            threads: int = 0, bitscore: int = 200, pathways: str = "all",
+            medium: str = "auto", run_id: str = "", eggnog: bool = False,
+            interpro: bool = False, revise: bool = False, memote: bool = False,
+            community_config: str = "", verbose: int = 0,
+            poll: float = 10.0, eggnog_data: str = "",
+            interpro_env: str = "", interpro_apps: str = "") -> dict:
+    """Full-auto chain: find -> annotate -> revise(auto) -> build -> analyze."""
+    r = run_one_line(genome, domain_hint, profile, threads, bitscore, pathways,
+                     medium, run_id, eggnog, interpro, "find", verbose, poll,
+                     eggnog_data, interpro_env, interpro_apps)
+    rid = r["run_id"]
+    if revise:
+        from gemflow_revise import revise
+        r["revise"] = revise(rid, apply=1)
+    r["build"] = build_run(rid, medium=medium if medium and medium != "auto"
+                           else "", memote=memote, analyze=True, poll=poll,
+                           verbose=verbose)
+    if community_config:
+        import gemflow_community as comm
+        r["community"] = comm.simulate_config(community_config)
+    return r
+
+
 def auto_run(genome: str, domain_hint: str = "", profile: str = "",
              bitscore: int = 200, pathways: str = "all", medium: str = "auto",
              threads: int = 16, auto_promote: bool = False,

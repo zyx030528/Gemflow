@@ -37,6 +37,8 @@ py-modules = [
     "gemflow_optimize",
     "gemflow_compare",
     "gemflow_calibrate",
+    "gemflow_annotate",
+    "gemflow_revise",
     "gemflow_memote",
     "gemflow_mcp_server",
 ]

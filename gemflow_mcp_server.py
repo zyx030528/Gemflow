@@ -171,6 +171,52 @@ def gemflow_import_eggnog(run_id: str, annotations: str, hits: str = "") -> dict
     return _jsonable(gc.import_eggnog_tsv(run_id, annotations, hits_path=hits))
 
 
+@mcp.tool(description="One-line run: find (+optional official eggNOG/InterPro annotation), stop at --stop (default find).")
+def gemflow_run(genome: str, domain_hint: str = "", profile: str = "",
+                threads: int = 0, bitscore: int = 200,
+                medium: str = "auto", run_id: str = "",
+                eggnog: bool = False, interpro: bool = False,
+                stop: str = "find", poll: float = 10.0) -> dict:
+    return _jsonable(w.run_one_line(
+        genome, domain_hint=domain_hint, profile=profile, threads=threads,
+        bitscore=bitscore, medium=medium, run_id=run_id, eggnog=eggnog,
+        interpro=interpro, stop=stop, poll=poll))
+
+
+@mcp.tool(description="Annotation-driven pre-draft correction. apply 0=report, 1=apply+redraft. Scope: --rxns/--rxn-file or all.")
+def gemflow_revise(run_id: str, rxns: str = "", rxn_file: str = "",
+                   apply: int = 0, evalue: float = 1e-10,
+                   pident: float = 30.0, qcov: float = 75.0,
+                   scov: float = 70.0, threshold: float = 200.0) -> dict:
+    import gemflow_revise
+    return _jsonable(gemflow_revise.revise(
+        run_id,
+        rxns=[x.strip() for x in rxns.split(",") if x.strip()] or None,
+        rxn_file=rxn_file, apply_level=apply, evalue=evalue, pident=pident,
+        qcov=qcov, scov=scov, threshold=threshold))
+
+
+@mcp.tool(description="Continue a run: draft -> medium -> fill -> analyze (optional memote).")
+def gemflow_build(run_id: str, medium: str = "", memote: bool = False,
+                  analyze: bool = True, poll: float = 10.0) -> dict:
+    return _jsonable(w.build_run(run_id, medium=medium, memote=memote,
+                                 analyze=analyze, poll=poll))
+
+
+@mcp.tool(description="Full-auto chain: find -> annotate -> revise(auto) -> build -> analyze (+community).")
+def gemflow_all(genome: str, domain_hint: str = "", profile: str = "",
+                threads: int = 0, bitscore: int = 200,
+                medium: str = "auto", run_id: str = "",
+                eggnog: bool = False, interpro: bool = False,
+                revise: bool = False, memote: bool = False,
+                community: str = "", poll: float = 10.0) -> dict:
+    return _jsonable(w.all_run(
+        genome, domain_hint=domain_hint, profile=profile, threads=threads,
+        bitscore=bitscore, medium=medium, run_id=run_id, eggnog=eggnog,
+        interpro=interpro, revise=revise, memote=memote,
+        community_config=community, poll=poll))
+
+
 @mcp.tool(description="Score a model against a validation TSV (auxotrophy/substrate/essential/growth).")
 def gemflow_validate(run_id: str, kind: str, dataset: str) -> dict:
     return _jsonable(validate.validate(run_id, dataset, kind))
@@ -207,8 +253,9 @@ def gemflow_workflow(goal: str = "build and validate a GEM") -> str:
         "You are operating gemflow through MCP. "
         f"Goal: {goal}. "
         "First call gemflow_list_runs; never invent a run_id. "
-        "Use gemflow_init/configure/start, then poll gemflow_status. "
-        "Use gemflow_next + gemflow_continue for pauses. "
+        "Preferred one-line flow: gemflow_run (optionally eggnog/interpro) "
+        "-> gemflow_revise -> gemflow_build; or gemflow_all for the full "
+        "chain. Poll gemflow_status between long stages. "
         "After analyze, use gemflow_validate with an experimental TSV; "
         "never change expected values to improve accuracy. "
         "For edits, call review/curate with rationale and evidence."
