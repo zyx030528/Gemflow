@@ -591,7 +591,16 @@ def _map_target(name: str, nutrient_map: dict[str, str]) -> list[str]:
     return [cpd] if cpd else []
 
 
-def _substrate_map() -> dict[str, str]:
+def _norm_name(s: str) -> str:
+    s = (s or "").strip().lower()
+    s = re.sub(r"^[dl]-", "", s)
+    s = re.sub(r"[_\-]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _substrate_map(run_id: str = "") -> dict[str, str]:
+    """Build substrate name -> cpd from the default panel AND the model's own
+    extracellular exchange metabolite names (species-agnostic)."""
     out: dict[str, str] = {}
     try:
         from gemflow.core.medium import substrate_panel
@@ -599,12 +608,27 @@ def _substrate_map() -> dict[str, str]:
             name = item["name"]
             out[_name_key(name)] = item["cpd"]
             out[name.lower()] = item["cpd"]
-            # alias without D-/L- prefix: "glucose" -> "D-Glucose"
-            bare = re.sub(r"^[dl]-", "", name, flags=re.I).strip().lower()
-            out[bare] = item["cpd"]
-            out[_name_key(bare)] = item["cpd"]
+            out[_norm_name(name)] = item["cpd"]
     except Exception:
         pass
+    if run_id:
+        try:
+            import cobra
+            d = w._run_dir(run_id)
+            curated = sorted(d.glob("model_curated_*.xml"))
+            path = curated[-1] if curated else d / "model.xml"
+            model = cobra.io.read_sbml_model(str(path))
+            for rxn in model.reactions:
+                if not rxn.id.startswith("EX_") or len(rxn.metabolites) != 1:
+                    continue
+                met = next(iter(rxn.metabolites))
+                cpd = met.id.split("_")[0]
+                for nm in (met.name, met.id.split("_")[0]):
+                    if nm:
+                        out[_norm_name(nm)] = cpd
+                        out[nm.strip().lower()] = cpd
+        except Exception:
+            pass
     return out
 
 
@@ -633,7 +657,7 @@ def apply_facts(run_id: str, strict: bool = True,
     out = json.loads(vpath.read_text(encoding="utf-8"))
     wanted = [k.strip() for k in kinds.split(",") if k.strip()]
     nutrient_map = _nutrient_map(run_id)
-    substrate_map = _substrate_map()
+    substrate_map = _substrate_map(run_id)
     gene_id_map = _gene_map(run_id, gene_map)
 
     datasets: dict[str, dict[str, int]] = {
@@ -683,7 +707,8 @@ def apply_facts(run_id: str, strict: bool = True,
             if statement not in ("grows", "no_growth"):
                 skip(f, "bad_statement")
                 continue
-            cpd = (substrate_map.get(_name_key(target))
+            cpd = (substrate_map.get(_norm_name(target))
+                   or substrate_map.get(_name_key(target))
                    or substrate_map.get(target.lower()))
             targets = [cpd] if cpd else []
             if not targets:
@@ -724,6 +749,7 @@ def apply_facts(run_id: str, strict: bool = True,
 
     d = w._run_dir(run_id)
     files: dict[str, str] = {}
+    empty: list[str] = []
     for pheno in wanted:
         path = d / f"expected_{pheno}.tsv"
         with path.open("w", encoding="utf-8") as fh:
@@ -731,6 +757,8 @@ def apply_facts(run_id: str, strict: bool = True,
             for key, exp in sorted(datasets[pheno].items()):
                 fh.write(f"{key}\t{exp}\n")
         files[pheno] = str(path)
+        if not datasets[pheno]:
+            empty.append(pheno)
 
     reason_counts: dict[str, int] = {}
     for s in skipped:
@@ -742,6 +770,7 @@ def apply_facts(run_id: str, strict: bool = True,
         "applied_by_kind": per_kind,
         "n_skipped": len(skipped), "skipped_by_reason": reason_counts,
         "datasets": files, "applied": applied, "skipped": skipped,
+        "empty_datasets": empty,
         "next_step": "gemflow validate RUN_ID --kind <kind> --dataset "
                      "<dataset path>",
     }
