@@ -107,7 +107,7 @@ def _load_key() -> str:
     return ""
 
 
-def _llm_json(messages: list[dict]) -> dict:
+def _llm_json(messages: list[dict], timeout: int | None = None) -> dict:
     key = _load_key()
     if not key:
         raise RuntimeError(
@@ -116,6 +116,7 @@ def _llm_json(messages: list[dict]) -> dict:
     url = os.environ.get(
         "GEMFLOW_LLM_URL", "https://api.deepseek.com/v1/chat/completions")
     model = os.environ.get("GEMFLOW_LLM_MODEL", "deepseek-chat")
+    timeout = timeout or int(os.environ.get("GEMFLOW_LLM_TIMEOUT", "180"))
     payload = {
         "model": model,
         "messages": messages,
@@ -127,8 +128,14 @@ def _llm_json(messages: list[dict]) -> dict:
         url, data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json",
                  "Authorization": f"Bearer {key}"})
-    with urllib.request.urlopen(req, timeout=300) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError(
+            f"LLM API call failed ({url}): {type(exc).__name__}: {exc}. "
+            "Check DEEPSEEK_API_KEY and GEMFLOW_LLM_URL (the server must "
+            "be able to reach the LLM endpoint).") from exc
     text = body["choices"][0]["message"]["content"]
     return _parse_json(text)
 
@@ -188,18 +195,34 @@ def _facts_path(run_id: str) -> Path:
 
 def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,essential",
              max_per_query: int = 10, max_papers: int = 15,
-             include_secretion: bool = False) -> dict:
+             include_secretion: bool = False, verbose: bool = False) -> dict:
     w._run_dir(run_id)
     wanted = [p.strip() for p in phenotypes.split(",") if p.strip()]
     if include_secretion:
         wanted.append("secretion")
         wanted.append("growth_rate")
-    papers, seen = [], set()
+    papers, seen, errors = [], set(), []
     for pheno in wanted:
         q = PHENOTYPE_QUERIES.get(pheno)
         if not q:
             continue
-        for p in eupmc_search(q.format(species=species), page_size=max_per_query):
+        query = q.format(species=species)
+        if verbose:
+            print(f"[research] Europe PMC query: {query}", flush=True)
+        hits = []
+        for attempt in range(3):
+            try:
+                hits = eupmc_search(query, page_size=max_per_query)
+                break
+            except Exception as exc:
+                if verbose:
+                    print(f"[research] retry {attempt + 1} after "
+                          f"{type(exc).__name__}: {exc}", flush=True)
+                time.sleep(2.0 * (attempt + 1))
+        if not hits:
+            errors.append(f"{pheno}: search failed or empty")
+            continue
+        for p in hits:
             key = p["pmid"] or p["pmcid"] or p["title"]
             if key in seen:
                 continue
@@ -209,6 +232,9 @@ def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,
             break
         time.sleep(0.3)  # be polite to the official API
     papers = papers[:max_papers]
+    if verbose:
+        print(f"[research] {len(papers)} papers; calling LLM extraction",
+              flush=True)
     facts = extract_facts(papers, species)
     record = {
         "run_id": run_id, "species": species, "phenotypes": wanted,
@@ -216,12 +242,14 @@ def research(run_id: str, species: str, phenotypes: str = "auxotrophy,substrate,
         "n_papers": len(papers),
         "papers": papers,
         "facts": facts,
+        "errors": errors,
     }
     _facts_path(run_id).write_text(json.dumps(record, ensure_ascii=False,
                                               indent=2), encoding="utf-8")
     return {
         "run_id": run_id, "species": species,
         "n_papers": len(papers), "n_facts": len(facts),
+        "errors": errors,
         "facts": facts,
         "next_step": "gemflow verify-citations RUN_ID",
     }

@@ -564,11 +564,13 @@ Examples:
     s.add_argument("--phenotypes", default="auxotrophy,substrate,essential")
     s.add_argument("--max-per-query", type=int, default=10)
     s.add_argument("--max-papers", type=int, default=15)
+    s.add_argument("-v", "--verbose", action="store_true")
 
     def _research(a):
         import gemflow_research as gr
         return _json(gr.research(a.run_id, a.species, a.phenotypes,
-                                 a.max_per_query, a.max_papers))
+                                 a.max_per_query, a.max_papers,
+                                 verbose=a.verbose))
 
     s.set_defaults(func=_research)
 
