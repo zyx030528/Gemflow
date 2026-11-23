@@ -23,6 +23,36 @@ def _pick(v: dict, keys) -> dict:
     return {k: v.get(k) for k in keys if k in v}
 
 
+def make_gold(run_id: str, kind: str, rows: str, source: str,
+              out: str = "") -> dict:
+    """Write a provenance-carrying gold TSV from manually curated data.
+
+    rows: "cpd00035:0,cpd00041:0" (condition:expected pairs).
+    source: e.g. "EcoCyc auxotrophy table (PMID:...)" — experimental data
+    only; never LLM output.
+    """
+    pairs = []
+    for chunk in (rows or "").split(","):
+        if not chunk.strip():
+            continue
+        cond, exp = chunk.rsplit(":", 1)
+        pairs.append((cond.strip(), exp.strip()))
+    if not pairs:
+        raise ValueError("--rows must be condition:expected pairs")
+    d = w._run_dir(run_id)
+    path = Path(out).expanduser() if out else d / f"gold_{kind}.tsv"
+    lines = [f"# gold dataset: {kind}",
+             f"# source: {source}",
+             "condition\texpected"]
+    for cond, exp in pairs:
+        lines.append(f"{cond}\t{exp}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"run_id": run_id, "kind": kind, "source": source,
+            "n": len(pairs), "dataset": str(path),
+            "next_step": f"gemflow ablation {run_id} --kind {kind} "
+                         f"--dataset {path}"}
+
+
 def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
              curated_model: str = "", curated_c: str = "") -> dict:
     from gemflow_validate import validate

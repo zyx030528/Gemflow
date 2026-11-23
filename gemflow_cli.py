@@ -621,6 +621,23 @@ Examples:
 
     s.set_defaults(func=_ablation)
 
+    s = sub.add_parser("gold", help="create a provenance-carrying gold TSV (experimental data only)")
+    s.add_argument("run_id")
+    s.add_argument("--kind", required=True,
+                   choices=["auxotrophy", "substrate", "essential", "growth"])
+    s.add_argument("--rows", required=True,
+                   help="condition:expected pairs, e.g. cpd00035:0,cpd00041:0")
+    s.add_argument("--source", required=True,
+                   help="provenance, e.g. 'EcoCyc auxotrophy table'")
+    s.add_argument("--out", default="")
+
+    def _gold(a):
+        import gemflow_ablation
+        return _json(gemflow_ablation.make_gold(
+            a.run_id, a.kind, a.rows, a.source, a.out))
+
+    s.set_defaults(func=_gold)
+
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))
 
