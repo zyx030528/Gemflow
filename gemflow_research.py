@@ -40,13 +40,20 @@ PHENOTYPE_QUERIES = {
 # official Europe PMC REST (no key required)
 # ---------------------------------------------------------------------------
 
+def _open(url: str, timeout: int | None = None):
+    timeout = timeout or int(os.environ.get("GEMFLOW_EUPMC_TIMEOUT", "60"))
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "gemflow/0.2 (mailto:user@example.com)"})
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def eupmc_search(query: str, page_size: int = 10) -> list[dict]:
     params = urllib.parse.urlencode({
         "query": query, "format": "json", "pageSize": page_size,
         "resultType": "lite",
     })
     url = f"{EUROPEPMC}/search?{params}"
-    with urllib.request.urlopen(url, timeout=60) as resp:
+    with _open(url) as resp:
         payload = json.loads(resp.read().decode("utf-8"))
     out = []
     for item in (payload.get("resultList") or {}).get("result") or []:
@@ -68,7 +75,7 @@ def eupmc_fetch(pmid: str) -> dict | None:
     })
     url = f"{EUROPEPMC}/search?{params}"
     try:
-        with urllib.request.urlopen(url, timeout=60) as resp:
+        with _open(url) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None
