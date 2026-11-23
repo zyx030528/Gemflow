@@ -22,6 +22,19 @@ EGGNOG_ENV = os.environ.get("GEMFLOW_EGGNOG_ENV", "eggnog")
 INTERPRO_ENV = os.environ.get("GEMFLOW_INTERPRO_ENV", "interpro")
 
 
+def _conda() -> str:
+    """Locate conda even when only the env bin is on PATH."""
+    exe = shutil.which("conda")
+    if exe:
+        return exe
+    for cand in ("~/miniconda3/bin/conda", "~/miniforge3/bin/conda",
+                 "~/anaconda3/bin/conda", "/opt/conda/bin/conda"):
+        p = Path(cand).expanduser()
+        if p.exists():
+            return str(p)
+    return "conda"
+
+
 def _run(cmd: list[str], verbose: int, timeout: int | None = None) -> subprocess.CompletedProcess:
     if verbose >= 2:
         print("[cmd]", " ".join(cmd), flush=True)
@@ -59,9 +72,11 @@ def run_eggnog(run_id: str, threads: int = 0, data_dir: str = "",
     d = w._run_dir(run_id)
     fasta, itype = _protein_input(run_id)
     threads = threads or min(16, max(1, (os.cpu_count() or 4) - 2))
-    data_dir = data_dir or os.environ.get(
-        "GEMFLOW_DATA", "") + "/eggnog"
-    if not data_dir.endswith("eggnog"):
+    if not data_dir:
+        base = os.environ.get("GEMFLOW_DATA") or str(
+            Path.home() / "gemflow-data")
+        data_dir = str(Path(base) / "eggnog")
+    if not data_dir.rstrip("/").endswith("eggnog"):
         data_dir = data_dir.rstrip("/") + "/eggnog"
     if not Path(data_dir).exists():
         raise FileNotFoundError(
@@ -69,7 +84,7 @@ def run_eggnog(run_id: str, threads: int = 0, data_dir: str = "",
             "download the official DB first")
 
     out_prefix = str(d / "eggnog")
-    cmd = ["conda", "run", "-n", EGGNOG_ENV, "emapper.py",
+    cmd = [_conda(), "run", "-n", EGGNOG_ENV, "emapper.py",
            "-m", "diamond", "--itype", itype,
            "--data_dir", data_dir,
            "-i", fasta, "-o", out_prefix,
@@ -108,7 +123,7 @@ def run_interpro(run_id: str, threads: int = 0, apps: str = "",
     if exe:
         cmd_prefix = [exe]
     else:
-        cmd_prefix = ["conda", "run", "-n", INTERPRO_ENV, "interproscan.sh"]
+        cmd_prefix = [_conda(), "run", "-n", INTERPRO_ENV, "interproscan.sh"]
 
     out_tsv = str(d / "interpro.tsv")
     cmd = cmd_prefix + ["-i", fasta, "-f", "tsv", "-o", out_tsv,
