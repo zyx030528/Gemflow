@@ -567,6 +567,10 @@ Examples:
 
 
 def main(argv=None):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

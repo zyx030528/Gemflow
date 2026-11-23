@@ -18,9 +18,9 @@ from gemflow_pre_draft import run as pre_draft_run
 
 def _parse_rxn_file(path: str) -> set[str]:
     out = set()
-    for line in Path(path).expanduser().read_text(encoding="utf-8",
+    for line in Path(path).expanduser().read_text(encoding="utf-8-sig",
                                                   errors="replace").splitlines():
-        line = line.strip()
+        line = line.strip().lstrip("\ufeff")
         if not line or line.startswith("#"):
             continue
         out.add(line.split()[0].split("\t")[0].strip())
