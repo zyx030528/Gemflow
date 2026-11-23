@@ -621,24 +621,32 @@ def _map_target(name: str, nutrient_map: dict[str, str]) -> list[str]:
     return [cpd] if cpd else []
 
 
-def _norm_name(s: str) -> str:
+def _norm_name(s: str, strip_stereo: bool = True) -> str:
     s = (s or "").strip().lower()
-    s = re.sub(r"^[dl]-", "", s)
+    s = re.sub(r"[_\- ]?e0$", "", s)          # compartment suffix
+    if strip_stereo:
+        s = re.sub(r"^\([rs]\)[-\s]*", "", s)  # (R)- / (S)-
+        s = re.sub(r"^(alpha|beta|dl|d|l)[-\s]+", "", s)
     s = re.sub(r"[_\-]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
 def _substrate_map(run_id: str = "") -> dict[str, str]:
     """Build substrate name -> cpd from the default panel AND the model's own
-    extracellular exchange metabolite names (species-agnostic)."""
-    out: dict[str, str] = {}
+    extracellular exchange names. Exact names win over stereo-stripped ones."""
+    exact: dict[str, str] = {}
+    fuzzy: dict[str, str] = {}
+
+    def add(name: str, cpd: str) -> None:
+        if not name:
+            return
+        exact.setdefault(_norm_name(name, strip_stereo=False), cpd)
+        fuzzy.setdefault(_norm_name(name), cpd)
+
     try:
         from gemflow.core.medium import substrate_panel
         for item in substrate_panel():
-            name = item["name"]
-            out[_name_key(name)] = item["cpd"]
-            out[name.lower()] = item["cpd"]
-            out[_norm_name(name)] = item["cpd"]
+            add(item["name"], item["cpd"])
     except Exception:
         pass
     if run_id:
@@ -653,12 +661,13 @@ def _substrate_map(run_id: str = "") -> dict[str, str]:
                     continue
                 met = next(iter(rxn.metabolites))
                 cpd = met.id.split("_")[0]
-                for nm in (met.name, met.id.split("_")[0]):
-                    if nm:
-                        out[_norm_name(nm)] = cpd
-                        out[nm.strip().lower()] = cpd
+                add(met.name or "", cpd)
+                add(met.id.split("_")[0], cpd)
         except Exception:
             pass
+    out = dict(exact)
+    for k, v in fuzzy.items():
+        out.setdefault(k, v)
     return out
 
 

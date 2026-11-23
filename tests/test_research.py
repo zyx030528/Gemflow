@@ -212,6 +212,14 @@ def test_research_merges_previous_facts(tmp_path, monkeypatch):
     assert set(rec["phenotypes"]) == {"auxotrophy", "substrate"}
 
 
+def test_substrate_name_normalization():
+    assert gr._norm_name("beta-Lactose-e0") == "lactose"
+    assert gr._norm_name("(R)-1,2-Propanediol-e0") == "1,2 propanediol"
+    assert gr._norm_name("L-1,2-propanediol") == "1,2 propanediol"
+    assert gr._norm_name("sulfoquinovose-e0") == "sulfoquinovose"
+    assert gr._norm_name("D-Glucose") == "glucose"
+
+
 def test_ablation_layers(tmp_path, monkeypatch):
     from gemflow_ablation import ablation
     monkeypatch.setattr(w, "RUNS", tmp_path)
