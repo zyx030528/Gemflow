@@ -166,6 +166,15 @@ def gemflow_apply_facts(run_id: str) -> dict:
     return _jsonable(gr.apply_facts(run_id))
 
 
+@mcp.tool(description="A/B/C three-layer ablation vs a gold TSV (gapseq -> curated -> LLM facts coverage).")
+@envelope
+def gemflow_ablation(run_id: str, kind: str, dataset: str,
+                     baseline: str = "", curated: str = "") -> dict:
+    import gemflow_ablation
+    return _jsonable(gemflow_ablation.ablation(
+        run_id, kind, _chk_input(dataset, "gold dataset"), baseline, curated))
+
+
 @mcp.tool(description="Write report.md and return model/analysis paths.")
 @envelope
 def gemflow_report(run_id: str) -> dict:

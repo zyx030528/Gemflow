@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""gemflow ablation: A/B/C three-layer comparison.
+
+A  gapseq raw model (model.xml)          vs gold
+B  + deterministic curation (curated)    vs gold
+C  + LLM verified facts coverage: how many gold conditions the verified
+   facts explain beyond the deterministic layer, and which are still wrong
+   (fix targets for R2/R3/R7). Facts never edit the model by themselves;
+   the actual edit goes through `gemflow review` + `gemflow curate`.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import gemflow_workflow as w
+
+_METRICS = ("accuracy", "f1", "mcc", "TP", "FP", "TN", "FN")
+
+
+def _pick(v: dict, keys) -> dict:
+    return {k: v.get(k) for k in keys if k in v}
+
+
+def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
+             curated_model: str = "") -> dict:
+    from gemflow_validate import validate
+    d = w._run_dir(run_id)
+    gold = Path(gold).expanduser()
+    if not gold.exists():
+        raise FileNotFoundError(f"gold dataset not found: {gold}")
+
+    base = Path(baseline_model).expanduser() if baseline_model else d / "model.xml"
+    if not base.exists():
+        raise FileNotFoundError(f"baseline model not found: {base}")
+
+    curated = (Path(curated_model).expanduser() if curated_model
+               else (sorted(d.glob("model_curated_*.xml"))[-1]
+                     if list(d.glob("model_curated_*.xml")) else base))
+
+    a = validate(run_id, str(gold), kind, model_path=str(base))
+    b = validate(run_id, str(gold), kind, model_path=str(curated))
+
+    rows = [
+        {"layer": "A_gapseq", "model": str(base), **_pick(a, _METRICS)},
+        {"layer": "B_deterministic", "model": str(curated),
+         **_pick(b, _METRICS)},
+    ]
+
+    facts_path = d / "facts_applied.json"
+    facts = {}
+    if facts_path.exists():
+        rec = json.loads(facts_path.read_text(encoding="utf-8"))
+        for f in rec.get("applied") or []:
+            cpd = f.get("cpd")
+            if cpd:
+                facts[cpd] = f.get("expected")
+
+    details = b.get("details") or []
+    covered, already, fix_targets = 0, 0, []
+    for cpd, expected in facts.items():
+        det = next((x for x in details if x.get("condition") == cpd), None)
+        if det is None:
+            continue
+        covered += 1
+        if det.get("predicted") == bool(expected):
+            already += 1
+        else:
+            rule = ("R2/R7 add biosynthesis" if expected else "R3 seal product")
+            fix_targets.append({"condition": cpd, "expected": expected,
+                                "predicted": det.get("predicted"),
+                                "suggested_rule": rule})
+
+    c_row = {
+        "layer": "C_LLM_facts",
+        "model": str(curated),
+        "facts_applied": len(facts),
+        "gold_conditions_covered_by_facts": covered,
+        "already_correct_after_B": already,
+        "fix_targets_for_curate": len(fix_targets),
+        "fix_targets": fix_targets,
+    }
+    rows.append(c_row)
+
+    out = {"run_id": run_id, "kind": kind, "gold": str(gold), "layers": rows}
+    (d / "ablation.json").write_text(json.dumps(
+        out, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+    tsv = d / "ablation.tsv"
+    with tsv.open("w", encoding="utf-8", newline="") as fh:
+        fh.write("layer\tmodel\taccuracy\tf1\tmcc\tfacts_applied\t"
+                 "covered\talready_correct\tfix_targets\n")
+        for r in rows:
+            fh.write("\t".join(str(r.get(k, "")) for k in (
+                "layer", "model", "accuracy", "f1", "mcc",
+                "facts_applied", "gold_conditions_covered_by_facts",
+                "already_correct_after_B", "fix_targets_for_curate")) + "\n")
+
+    out["report"] = str(d / "ablation.json")
+    out["tsv"] = str(tsv)
+    out["next_step"] = ("apply the fix targets via `gemflow review` + "
+                        "`gemflow curate`, then re-run the ablation")
+    return out

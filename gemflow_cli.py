@@ -590,6 +590,21 @@ Examples:
 
     s.set_defaults(func=_apply_facts)
 
+    s = sub.add_parser("ablation", help="A/B/C three-layer comparison vs gold")
+    s.add_argument("run_id")
+    s.add_argument("--kind", required=True,
+                   choices=["auxotrophy", "substrate", "essential", "growth"])
+    s.add_argument("--dataset", required=True, help="gold TSV (condition<TAB>expected)")
+    s.add_argument("--baseline", default="", help="raw gapseq model (default: model.xml)")
+    s.add_argument("--curated", default="")
+
+    def _ablation(a):
+        import gemflow_ablation
+        return _json(gemflow_ablation.ablation(
+            a.run_id, a.kind, a.dataset, a.baseline, a.curated))
+
+    s.set_defaults(func=_ablation)
+
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))
 

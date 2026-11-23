@@ -86,3 +86,42 @@ def test_research_without_key_raises(tmp_path, monkeypatch):
         assert "DEEPSEEK_API_KEY" in str(exc)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_ablation_layers(tmp_path, monkeypatch):
+    from gemflow_ablation import ablation
+    monkeypatch.setattr(w, "RUNS", tmp_path)
+    d = tmp_path / "ab1"
+    d.mkdir()
+    (d / "model.xml").write_text("<xml/>", encoding="utf-8")
+    (d / "model_curated_1.xml").write_text("<xml/>", encoding="utf-8")
+    (d / "gold.tsv").write_text(
+        "condition\texpected\ncpd00107\t1\ncpd00084\t0\n", encoding="utf-8")
+    (d / "facts_applied.json").write_text(json.dumps({
+        "applied": [{"cpd": "cpd00107", "expected": 1}]}), encoding="utf-8")
+
+    seen_models = []
+
+    def fake_validate(run_id, dataset, kind, model_path=""):
+        seen_models.append(model_path)
+        return {
+            "accuracy": 0.75, "f1": 0.8, "mcc": 0.5,
+            "TP": 2, "FP": 1, "TN": 1, "FN": 0,
+            "details": [
+                {"condition": "cpd00107", "expected": 1, "predicted": False},
+                {"condition": "cpd00084", "expected": 0, "predicted": True},
+            ],
+        }
+
+    monkeypatch.setattr("gemflow_validate.validate", fake_validate)
+    res = ablation("ab1", "auxotrophy", str(d / "gold.tsv"))
+    layers = res["layers"]
+    assert [x["layer"] for x in layers] == \
+        ["A_gapseq", "B_deterministic", "C_LLM_facts"]
+    assert len(seen_models) == 2  # A on model.xml, B on curated
+    c = layers[2]
+    assert c["facts_applied"] == 1
+    assert c["gold_conditions_covered_by_facts"] == 1
+    assert c["fix_targets_for_curate"] == 1
+    assert c["fix_targets"][0]["suggested_rule"].startswith("R2")
+    assert (d / "ablation.tsv").exists()

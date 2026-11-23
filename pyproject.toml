@@ -41,6 +41,7 @@ py-modules = [
     "gemflow_annotate",
     "gemflow_revise",
     "gemflow_research",
+    "gemflow_ablation",
     "gemflow_memote",
     "gemflow_mcp_cli",
     "gemflow_mcp_envelope",
