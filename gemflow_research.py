@@ -283,24 +283,47 @@ def _species_variants(species: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _accession_for_run(run_id: str) -> str:
+    """Find a GC[AF]_ accession from state/config/genome_input."""
+    d = w._run_dir(run_id)
+    cands: list[str] = []
+    try:
+        st = w._load_state(run_id)
+        cands += [st.get("genome_id"), st.get("genome_input")]
+    except Exception:
+        pass
+    cfg = d / "gapseq_config.yaml"
+    if cfg.exists():
+        try:
+            import yaml
+            c = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+            cands += [c.get("genome_id"), c.get("genome")]
+        except Exception:
+            pass
+    for c in cands:
+        s = str(c or "").strip()
+        if re.fullmatch(r"GC[AF]_\d+\.\d+", s):
+            return s
+    return ""
+
+
 def research(run_id: str, species: str = "", phenotypes: str = "auxotrophy,substrate,essential",
              max_per_query: int = 10, max_papers: int = 15,
              include_secretion: bool = False, verbose: bool = False,
              temperature: float = 0.0, repeats: int = 1) -> dict:
     d = w._run_dir(run_id)
     if not species:
-        try:
-            accession = (w._load_state(run_id).get("genome_id") or "")
+        accession = _accession_for_run(run_id)
+        if accession:
             species = ncbi_organism(accession) or ""
-        except Exception:
-            species = ""
+            if species and verbose:
+                print(f"[research] species resolved from genome "
+                      f"{accession}: {species}", flush=True)
         if not species:
             raise ValueError(
-                "no species given and the run's accession could not be "
-                "resolved via NCBI; pass --species")
-        if verbose:
-            print(f"[research] species resolved from genome: {species}",
-                  flush=True)
+                "no species given and the run has no resolvable genome "
+                "accession (state/config); pass "
+                "--species \"Genus species\" explicitly")
     wanted = [p.strip() for p in phenotypes.split(",") if p.strip()]
     if include_secretion:
         wanted += ["secretion", "growth_rate"]
