@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "gemflow": {
+      "command": "/home/zhangyuxiang/miniconda3/envs/gemflow/bin/gemflow-mcp",
+      "args": [
+        "--transport", "stdio",
+        "--runs-root", "/home/zhangyuxiang/gemflow-runs",
+        "--data-root", "/home/zhangyuxiang/gemflow-data",
+        "--allow-read-root", "/home/zhangyuxiang/genomes"
+      ],
+      "env": {}
+    },
+    "interpro": {
+      "type": "streamable-http",
+      "url": "https://www.ebi.ac.uk/interpro/mcp"
+    }
+  }
+}

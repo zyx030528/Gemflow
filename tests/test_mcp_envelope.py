@@ -108,3 +108,28 @@ def test_cli_revise_and_build_echo():
     assert "--community" in shlex.split(
         cli_all("/d/g.fna", "Bacteria", "", 0, 200, "auto", "", True, False,
                 True, True, "/d/c.yaml"))
+
+
+def test_echo_roundtrip_with_cli_parser():
+    """The echoed cli_command must reparse to the exact same arguments
+    (MCP -> CLI equivalence)."""
+    import gemflow_cli
+
+    tokens = shlex.split(cli_run("/d/g.fna", "Bacteria", "heterotroph_glucose",
+                                 8, 150, "", "myb", True, False, "draft"))
+    a = gemflow_cli.build_parser().parse_args(tokens[1:])
+    assert a.genome == "/d/g.fna"
+    assert a.domain_hint == "Bacteria"
+    assert a.profile == "heterotroph_glucose"
+    assert a.threads == 8
+    assert a.bitscore == 150
+    assert a.eggnog is True
+    assert a.stop == "draft"
+    assert a.run_id == "myb"
+
+    tokens2 = shlex.split(cli_revise("r1", ["a", "b"], "", 1,
+                                     1e-10, 30.0, 75.0, 70.0, 200.0))
+    a2 = gemflow_cli.build_parser().parse_args(tokens2[1:])
+    assert a2.run_id == "r1"
+    assert a2.rxns == "a,b"
+    assert a2.apply == 1

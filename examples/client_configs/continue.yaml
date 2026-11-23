@@ -1,0 +1,16 @@
+# Continue (config.yaml) MCP 配置片段
+
+mcpServers:
+  - name: gemflow
+    command: /home/zhangyuxiang/miniconda3/envs/gemflow/bin/gemflow-mcp
+    args:
+      - --transport
+      - stdio
+      - --runs-root
+      - /home/zhangyuxiang/gemflow-runs
+      - --data-root
+      - /home/zhangyuxiang/gemflow-data
+    env: {}
+  - name: interpro
+    command: npx
+    args: []  # InterPro 官方 MCP 走 HTTP；Continue 请改用 URL 型 MCP 或 mcpo

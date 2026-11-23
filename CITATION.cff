@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use gemflow in your research, please cite it."
+title: >-
+  gemflow: an evidence-driven genome-scale metabolic model workflow
+  (gapseq reconstruction, annotation-driven curation, analysis, and
+  community simulation) exposed as a CLI and an MCP server
+version: 0.2.0
+date-released: 2026-11-23
+license: MIT
+authors:
+  - family-names: Zhangyuxiang
+    given-names: ""
+    orcid: ""
+keywords:
+  - genome-scale metabolic model
+  - gapseq
+  - metabolic reconstruction
+  - MCP
+  - community modeling
+repository-code: "https://github.com/your-org/gemflow-skill"
