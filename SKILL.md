@@ -230,6 +230,30 @@ gemflow rebuild RUN_ID
 `rebuild` = reset to draft + start. Re-apply model-level medium edits (e.g. O2)
 after the rebuild; they are not stored in the gapseq table.
 
+## 5c. LLM 文献层（证据门控，三道闸门）
+
+LLM 是“文献调研员”，不是模型编辑器：
+
+```bash
+gemflow research RUN_ID --species "Escherichia coli K-12 MG1655"
+gemflow verify-citations RUN_ID
+gemflow apply-facts RUN_ID
+gemflow ablation RUN_ID --kind auxotrophy --dataset gold.tsv
+```
+
+闸门：
+
+1. 引用门：每条事实必须带 PMID + 原文逐字引用句；
+2. 存在性：Europe PMC 官方 REST 校验 PMID；
+3. 一致性：标题/摘要里必须能找到引用句。
+
+只导入过闸的营养缺陷事实（→ expected_auxotrophy.tsv）；
+LLM 从不直接改模型。`ablation` 产出 A/B/C 三层对比表，
+C 行给 fix_targets（R2/R7 或 R3）供 `review` + `curate` 消费。
+
+金标准必须来自实验数据（KEIO/EcoCyc/Biolog/iMR539），
+不能用 LLM 生成——见 docs/GOLD_STANDARDS.md。
+
 ## 6. Community (2+ species)
 
 Use a consortium config; tags are arbitrary and all biology stays in YAML:
