@@ -20,6 +20,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -96,14 +97,20 @@ def eupmc_fetch(pmid: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 def _load_key() -> str:
-    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    if key:
-        return key
+    for var in ("DEEPSEEK_API_KEY", "GEMFLOW_LLM_API_KEY"):
+        key = os.environ.get(var, "").strip()
+        if key:
+            return key
     env_file = Path.home() / ".config" / "gemflow" / "deepseek.env"
     if env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            if line.strip().startswith("DEEPSEEK_API_KEY="):
-                return line.split("=", 1)[1].strip().strip('"').strip("'")
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip().lstrip("\ufeff")
+            if line.startswith("export "):
+                line = line[len("export "):].strip()
+            for var in ("DEEPSEEK_API_KEY", "GEMFLOW_LLM_API_KEY"):
+                if line.startswith(var + "="):
+                    return (line.split("=", 1)[1].strip()
+                            .strip('"').strip("'").strip("\r"))
     return ""
 
 
@@ -131,6 +138,14 @@ def _llm_json(messages: list[dict], timeout: int | None = None) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        hint = ""
+        if exc.code in (401, 403):
+            hint = ("  Hint: the API key was rejected (invalid/expired) or "
+                    "GEMFLOW_LLM_URL points to a different provider. "
+                    "Test the key with curl before retrying.")
+        raise RuntimeError(
+            f"LLM API call failed ({url}): HTTP {exc.code}.{hint}") from exc
     except Exception as exc:
         raise RuntimeError(
             f"LLM API call failed ({url}): {type(exc).__name__}: {exc}. "
