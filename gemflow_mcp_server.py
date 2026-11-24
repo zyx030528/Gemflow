@@ -104,6 +104,14 @@ def gemflow_start(run_id: str) -> dict:
     return _jsonable(w.start_run(run_id))
 
 
+@mcp.tool(description="List existing run ids under the runs root.")
+@envelope
+def gemflow_list_runs() -> dict:
+    ids = sorted(d.name for d in w.RUNS.glob("*")
+                 if d.is_dir() and (d / "gemflow_state.json").exists())
+    return _jsonable({"n": len(ids), "runs": ids})
+
+
 @mcp.tool(description="Live N ticks: status + newest stage log growth (demo/GIF friendly).")
 @envelope
 def gemflow_watch(run_id: str, interval: float = 5.0, iterations: int = 6) -> dict:
