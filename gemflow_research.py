@@ -29,6 +29,7 @@ import json
 import math
 import os
 import re
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -477,9 +478,13 @@ def verify_citations(run_id: str) -> dict:
     species = record.get("species") or ""
     facts = record.get("facts") or []
     checked = []
-    for f in facts:
+    total = len(facts)
+    for i, f in enumerate(facts, 1):
         pmid = str(f.get("pmid") or "")
         quote = (f.get("quote") or "").strip()
+        print(f"[verify] {i}/{total} "
+              f"{('PMID:' + pmid) if pmid else 'hypothesis'} "
+              f"{f.get('target', '')}", file=sys.stderr, flush=True)
         if pmid:
             meta = eupmc_fetch(pmid)
             if meta is None:
