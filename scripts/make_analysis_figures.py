@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Visualize raw downstream analysis results of one gemflow run.
 
@@ -22,6 +22,8 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+plt.rcParams.update({'font.size': 9, 'axes.titlesize': 11})
 
 GREEN, RED, GREY, BLUE, AMBER = "#2E7D32", "#C62828", "#607D8B", "#2B5C8A", "#F9A825"
 
@@ -62,7 +64,7 @@ def fig_substrate(rows, out: Path):
         feas = str(_pick(r, "feasible", "status", default="")).lower()
         data.append((name, g, feas))
     data.sort(key=lambda x: x[1])
-    fig, ax = plt.subplots(figsize=(7, max(3, 0.24 * len(data))))
+    fig, ax = plt.subplots(figsize=(9, max(4, 0.26 * len(data))))
     colors = [GREEN if g > 0 else GREY for _, g, _ in data]
     ax.barh(range(len(data)), [g for _, g, _ in data], color=colors)
     ax.set_yticks(range(len(data)))
@@ -82,7 +84,7 @@ def fig_auxotrophy(rows, out: Path):
         lvl = str(_pick(r, "level", "status", default="")).lower()
         data.append((name, mu, lvl))
     data.sort(key=lambda x: x[1])
-    fig, ax = plt.subplots(figsize=(7, max(3, 0.3 * len(data))))
+    fig, ax = plt.subplots(figsize=(9, max(4, 0.3 * len(data))))
     colors = [RED if "auxo" in lvl else (AMBER if "partial" in lvl else GREEN)
               for _, _, lvl in data]
     ax.barh(range(len(data)), [m for _, m, _ in data], color=colors)
@@ -103,8 +105,8 @@ def fig_fva(rows, out: Path):
         hi = _num(_pick(r, "max", "maximum", "ub"), 0.0)
         data.append((rid, lo, hi))
     data.sort(key=lambda x: x[2] - x[1], reverse=True)
-    top = data[:30]
-    fig, ax = plt.subplots(figsize=(7, max(3, 0.24 * len(top))))
+    top = data[:15]
+    fig, ax = plt.subplots(figsize=(9, 4.8))
     for i, (rid, lo, hi) in enumerate(reversed(top)):
         ax.plot([lo, hi], [i, i], color=BLUE, lw=2.2)
         ax.plot([lo, lo], [i - 0.3, i + 0.3], color=BLUE, lw=1)
@@ -113,7 +115,7 @@ def fig_fva(rows, out: Path):
     ax.set_yticklabels([r[:30] for r, _, _ in reversed(top)], fontsize=7)
     ax.set_xlabel("flux range (min .. max)")
     ax.axvline(0, color="black", lw=0.6)
-    ax.set_title("FVA of exchange reactions (top 30 by range)")
+    ax.set_title("FVA of exchange reactions (top 15 by range)")
     ax.spines[["top", "right"]].set_visible(False)
     save(fig, out)
 
@@ -235,3 +237,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
