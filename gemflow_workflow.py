@@ -71,22 +71,39 @@ def _local_path(path: str | Path) -> Path:
     return Path(s)
 
 
-def _run_dir(run_id: str) -> Path:
+def _run_roots() -> list[Path]:
+    """RUNS first, then the two conventional locations (read-only fallback)."""
+    roots = [RUNS]
+    for p in (Path.home() / "gemflow-runs", PROJECT / "runs"):
+        if p not in roots:
+            roots.append(p)
+    return roots
+
+
+def _run_dir(run_id: str, create: bool = True) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", run_id or ""):
         raise ValueError("run_id must match [A-Za-z0-9._-]{1,80}")
-    d = RUNS / run_id
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    primary = RUNS / run_id
+    if create:
+        primary.mkdir(parents=True, exist_ok=True)
+        return primary
+    # read-only lookup: do NOT create an empty directory on a wrong root
+    for root in _run_roots():
+        d = root / run_id
+        if d.exists():
+            return d
+    return primary
 
 
 def _state_path(run_id: str) -> Path:
-    return _run_dir(run_id) / "gemflow_state.json"
+    return _run_dir(run_id, create=False) / "gemflow_state.json"
 
 
 def _load_state(run_id: str) -> dict:
     p = _state_path(run_id)
     if not p.exists():
-        raise ValueError(f"unknown run_id: {run_id}")
+        roots = ", ".join(str(r) for r in _run_roots())
+        raise ValueError(f"unknown run_id: {run_id} (searched: {roots})")
     return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -776,7 +793,7 @@ def _log_progress(d) -> dict:
 
 def status_run(run_id: str, lines: int = 30) -> dict:
     state = _load_state(run_id)
-    d = _run_dir(run_id)
+    d = _run_dir(run_id, create=False)
     stages = ["find", "find-transport", "draft", "medium", "fill"]
     st = {name: _stage_status(d, name) for name in stages}
     pid = state.get("job_pid")
