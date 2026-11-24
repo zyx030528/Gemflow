@@ -104,6 +104,13 @@ def gemflow_start(run_id: str) -> dict:
     return _jsonable(w.start_run(run_id))
 
 
+@mcp.tool(description="Live N ticks: status + newest stage log growth (demo/GIF friendly).")
+@envelope
+def gemflow_watch(run_id: str, interval: float = 5.0, iterations: int = 6) -> dict:
+    return _jsonable(w.watch_run(run_id, interval=interval,
+                                 iterations=iterations))
+
+
 @mcp.tool(description="Compact status: stages, running, model, next question.")
 @envelope
 def gemflow_status(run_id: str) -> dict:

@@ -894,6 +894,51 @@ def status_run(run_id: str, lines: int = 30) -> dict:
     return out
 
 
+def watch_run(run_id: str, interval: float = 5.0, iterations: int = 12) -> dict:
+    """Repeated status + newest-log tail + file growth, for live demo/GIF.
+
+    Returns one compact tick per iteration plus a final summary.
+    """
+    d = _run_dir(run_id, create=False)
+    ticks = []
+
+    def _count(p):
+        try:
+            with open(p, "rb") as fh:
+                return sum(1 for _ in fh)
+        except Exception:
+            return 0
+
+    for i in range(max(1, int(iterations))):
+        tick: dict = {}
+        try:
+            st = status_run(run_id, lines=6)
+            tick = {
+                "t": i + 1,
+                "step": st.get("step"),
+                "stages": st.get("stages"),
+                "elapsed_s": st.get("elapsed_s"),
+                "progress": st.get("progress"),
+            }
+            alog = _active_log(d)
+            if alog:
+                tick["stage_log"] = str(alog)
+                tick["stage_log_lines"] = _count(alog)
+                tick["stage_log_tail"] = _tail(alog, 5)
+            for pat in ("*find_aligner.log", "*-all-Reactions.tbl",
+                        "*-Transporter.tbl", "*-all-Pathways.tbl"):
+                for p in sorted(d.glob(pat)):
+                    tick.setdefault("files", {})[p.name] = {
+                        "lines": _count(p), "bytes": p.stat().st_size}
+        except Exception as exc:
+            tick = {"t": i + 1, "error": f"{type(exc).__name__}: {exc}"}
+        ticks.append(tick)
+        if i < int(iterations) - 1:
+            time.sleep(max(0.5, float(interval)))
+    return {"run_id": run_id, "interval_s": interval, "ticks": ticks,
+            "n_ticks": len(ticks)}
+
+
 def logs_run(run_id: str, lines: int = 100) -> dict:
     d = _run_dir(run_id)
     lines = max(10, min(int(lines), 500))

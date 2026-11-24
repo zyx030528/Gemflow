@@ -322,10 +322,20 @@ Examples:
     s = sub.add_parser("watch", help="poll a detached run and print state changes")
     s.add_argument("run_id")
     s.add_argument("--poll", type=float, default=30.0)
+    s.add_argument("-n", "--iterations", type=int, default=0,
+                   help="print N live ticks (status + log growth) then exit; 0 = watch until finish")
+    s.add_argument("-i", "--interval", type=float, default=5.0)
     s.add_argument("--webhook", default=os.environ.get("GEMFLOW_NOTIFY_WEBHOOK", ""),
                    help="optional JSON webhook on finish/failure/awaiting")
 
     def _watch(a):
+        if a.iterations > 0:
+            res = w.watch_run(a.run_id, interval=a.interval,
+                              iterations=a.iterations)
+            for t in res["ticks"]:
+                print(json.dumps(t, ensure_ascii=False), flush=True)
+            return _json({"run_id": a.run_id, "n_ticks": res["n_ticks"],
+                          "last": res["ticks"][-1] if res["ticks"] else None})
         import gemflow_run
         return _json(gemflow_run.watch_status(
             a.run_id, poll_interval=a.poll, webhook=a.webhook))
