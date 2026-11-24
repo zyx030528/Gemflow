@@ -118,7 +118,11 @@ Examples:
     s.add_argument("run_id")
     s.add_argument("--lines", type=int, default=30,
                    help="log tail lines to return (default 30)")
-    s.set_defaults(func=lambda a: _json(w.status_run(a.run_id, a.lines)))
+    s.add_argument("-v", "--verbose", action="count", default=0,
+                   help="-v: 100 log lines; -vv: 300 (detail mode)")
+    s.set_defaults(func=lambda a: _json(w.status_run(
+        a.run_id, {1: 100, 2: 300}.get(a.verbose, a.lines)
+        if a.verbose else a.lines)))
 
     s = sub.add_parser("cancel", help="terminate a detached gapseq job")
     s.add_argument("run_id")
@@ -486,6 +490,8 @@ Examples:
                    help="-v info / -vv debug; default: only the final JSON")
     s.add_argument("-q", "--quiet", action="store_true")
     s.add_argument("--poll", type=float, default=10.0)
+    s.add_argument("--gapseq-verbose", type=int, default=0, choices=[0, 1, 2],
+                   help="gapseq log verbosity for find stages: 0 quiet / 1 info / 2 debug")
     s.add_argument("--detach", action="store_true",
                    help="launch in background and return immediately")
 
@@ -496,7 +502,8 @@ Examples:
             medium=a.medium, run_id=a.run_id, eggnog=a.eggnog,
             interpro=a.interpro, stop=a.stop, verbose=a.verbose,
             poll=a.poll, eggnog_data=a.eggnog_data,
-            interpro_env=a.interpro_env, interpro_apps=a.interpro_apps))
+            interpro_env=a.interpro_env, interpro_apps=a.interpro_apps,
+            gapseq_verbose=a.gapseq_verbose))
 
     s.set_defaults(func=_run)
 
@@ -560,6 +567,8 @@ Examples:
     s.add_argument("--community", default="")
     s.add_argument("-v", "--verbose", action="count", default=0)
     s.add_argument("--poll", type=float, default=10.0)
+    s.add_argument("--gapseq-verbose", type=int, default=0, choices=[0, 1, 2],
+                   help="gapseq log verbosity for find stages: 0 quiet / 1 info / 2 debug")
     s.add_argument("--detach", action="store_true",
                    help="launch in background and return immediately")
 
@@ -571,7 +580,7 @@ Examples:
             interpro=a.interpro, revise=a.revise, memote=a.memote,
             community_config=a.community, verbose=a.verbose, poll=a.poll,
             eggnog_data=a.eggnog_data, interpro_env=a.interpro_env,
-            interpro_apps=a.interpro_apps))
+            interpro_apps=a.interpro_apps, gapseq_verbose=a.gapseq_verbose))
 
     s.set_defaults(func=_all)
 

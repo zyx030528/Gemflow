@@ -38,6 +38,9 @@ def _conda() -> str:
 def _run(cmd: list[str], verbose: int, timeout: int | None = None) -> subprocess.CompletedProcess:
     if verbose >= 2:
         print("[cmd]", " ".join(cmd), flush=True)
+    if verbose >= 1:
+        # stream to terminal / detached log so progress is visible live
+        return subprocess.run(cmd, text=True, timeout=timeout)
     return subprocess.run(cmd, text=True, capture_output=(verbose < 2),
                           timeout=timeout)
 
@@ -90,7 +93,11 @@ def run_eggnog(run_id: str, threads: int = 0, data_dir: str = "",
            "-i", fasta, "-o", out_prefix,
            "--cpu", str(threads)]
     t0 = time.time()
+    print(f"[eggnog] starting emapper.py (threads={threads}, "
+          f"data={data_dir})", flush=True)
     proc = _run(cmd, verbose)
+    print(f"[eggnog] finished rc={proc.returncode} "
+          f"elapsed={round(time.time() - t0, 1)}s", flush=True)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "")[-1500:]
         raise RuntimeError(f"emapper.py failed: {tail}")
@@ -131,6 +138,8 @@ def run_interpro(run_id: str, threads: int = 0, apps: str = "",
     if apps:
         cmd += ["-appl", apps]
     t0 = time.time()
+    print(f"[interpro] starting interproscan.sh (threads={threads})",
+          flush=True)
     proc = _run(cmd, verbose)
     if proc.returncode != 0 or not Path(out_tsv).exists():
         tail = (proc.stderr or proc.stdout or "")[-1500:]

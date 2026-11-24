@@ -293,7 +293,8 @@ def init_run(genome: str, domain_hint: str = "", run_id: str = "") -> dict:
 def configure_run(run_id: str, domain: str = "auto", bitscore: int = 200,
                   pathways: str = "all", medium: str = "auto",
                   threads: int = 0, profile: str = "",
-                  auto_promote: bool = False, interactive: bool = False) -> dict:
+                  auto_promote: bool = False, interactive: bool = False,
+                  gapseq_verbose: int = 0) -> dict:
     state = _load_state(run_id)
     d = _run_dir(run_id)
     domain = (domain or "auto").strip()
@@ -326,6 +327,7 @@ def configure_run(run_id: str, domain: str = "auto", bitscore: int = 200,
         "profile": prof,
         "auto_promote": bool(auto_promote),
         "interactive": bool(interactive),
+        "gapseq_verbose": int(gapseq_verbose),
         "out_dir": _wsl_path(d),
     }
     cfg_path = d / "gapseq_config.yaml"
@@ -389,6 +391,7 @@ PATHWAYS={shlex.quote(cfg["pathways"])}
 THREADS={int(cfg["threads"])}
 AUTO_PROMOTE={1 if cfg.get("auto_promote") else 0}
 INTERACTIVE={1 if cfg.get("interactive") else 0}
+GVERBOSE={int(cfg.get("gapseq_verbose", 0))}
 DRAFT_B={shlex.quote(str(cfg.get("draft_b", "auto")))}
 FILL_BCORE={int(cfg.get("fill_bcore", 50))}
 {medium_line}
@@ -431,7 +434,7 @@ echo "[$(date '+%F %T')] gemflow gapseq start (threads=$THREADS)" | tee -a gapse
 if stage_done find "$ID-all-Reactions.tbl"; then
   echo "[skip] find"
 else
-  run_stage find gapseq find -O -v 0 -b "$BITSCORE" -p "$PATHWAYS" -t "$DOMAIN" -K "$THREADS" "$GENOME" || exit 1
+  run_stage find gapseq find -O -v "$GVERBOSE" -b "$BITSCORE" -p "$PATHWAYS" -t "$DOMAIN" -K "$THREADS" "$GENOME" || exit 1
   [ -s "$ID-all-Reactions.tbl" ] && [ -s "$ID-all-Pathways.tbl" ] || {{ echo failed > stage_find.status; exit 1; }}
   pause_after find
 fi
@@ -439,7 +442,7 @@ fi
 if stage_done find-transport "$ID-Transporter.tbl"; then
   echo "[skip] find-transport"
 else
-  run_stage find-transport gapseq find-transport -b "$BITSCORE" "$GENOME" || exit 1
+  run_stage find-transport gapseq find-transport -v "$GVERBOSE" -b "$BITSCORE" "$GENOME" || exit 1
   [ -s "$ID-Transporter.tbl" ] || {{ echo failed > stage_find-transport.status; exit 1; }}
   pause_after find-transport
 fi
@@ -1348,7 +1351,7 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
                  interpro: bool = False, stop: str = "find",
                  verbose: int = 0, poll: float = 10.0,
                  eggnog_data: str = "", interpro_env: str = "",
-                 interpro_apps: str = "") -> dict:
+                 interpro_apps: str = "", gapseq_verbose: int = 0) -> dict:
     """One-line, non-interactive `run`.
 
     Runs find (+find-transport) and stops at `--stop` (default find),
@@ -1365,7 +1368,7 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
     prof = profile or init.get("suggested_profile") or ""
     configure_run(rid, domain=domain, bitscore=bitscore, pathways=pathways,
                   medium=medium, threads=threads, profile=prof,
-                  interactive=True)
+                  interactive=True, gapseq_verbose=gapseq_verbose)
     start_run(rid, skip_question=True)
     # "find" stop point = find + find-transport: all three tables are ready.
     st = _wait_pause(rid, "find-transport", poll, verbose)
@@ -1491,11 +1494,12 @@ def all_run(genome: str, domain_hint: str = "", profile: str = "",
             interpro: bool = False, revise: bool = False, memote: bool = False,
             community_config: str = "", verbose: int = 0,
             poll: float = 10.0, eggnog_data: str = "",
-            interpro_env: str = "", interpro_apps: str = "") -> dict:
+            interpro_env: str = "", interpro_apps: str = "",
+            gapseq_verbose: int = 0) -> dict:
     """Full-auto chain: find -> annotate -> revise(auto) -> build -> analyze."""
     r = run_one_line(genome, domain_hint, profile, threads, bitscore, pathways,
                      medium, run_id, eggnog, interpro, "find", verbose, poll,
-                     eggnog_data, interpro_env, interpro_apps)
+                     eggnog_data, interpro_env, interpro_apps, gapseq_verbose)
     rid = r["run_id"]
     if revise:
         from gemflow_revise import revise
