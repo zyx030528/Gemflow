@@ -4,6 +4,67 @@
 > 每个「输入」都是你要原样敲的命令；「预期画面」是屏幕上会出现的；
 > 「旁白」是汇报时可以念的台词。总时长控制在 6–8 分钟（3 个短片）。
 
+## 第 0A 段：环境配置也录进视频（新增）
+
+目标：让观众看到"从一台空服务器开始"也能跑。用 asciinema 的
+`-i 2`（idle time limit）把安装等待压缩：录 20 分钟，回放只有 2 分钟。
+
+```bash
+asciinema rec -i 2 demo0_env.cast -c bash
+```
+
+进入录制 shell 后依次敲（每敲完一条等提示符回来再敲下一条）：
+
+```bash
+# 1) 看看服务器有哪些 conda 环境
+conda env list
+
+# 2) 激活项目环境（如果没有，见下面的"真·从零"版）
+conda activate gemflow
+
+# 3) 确认 Python 与依赖
+python -V
+gapseq --version 2>/dev/null || echo "gapseq: separate env (gapseq2)"
+which eggnog-mapper interproscan.sh 2>/dev/null || true
+
+# 4) 装工具本体（-q 减少刷屏；已装过也会很快）
+cd ~/gemflow-skill
+pip install -e '.[mcp]' --progress-bar off -q
+
+# 5) 环境变量与 key（注意：key 只检查存在，不打印内容）
+cat ~/.gemflow_env
+source ~/.gemflow_env
+echo "RUNS=$GEMFLOW_RUNS  DATA=$GEMFLOW_DATA"
+test -s ~/.config/gemflow/deepseek.env && echo "LLM key: present (not shown)"
+
+# 6) 自检：命令行 + MCP
+gemflow -h | head -15
+gemflow-mcp --self-test
+
+# 7) 结束录制
+exit
+```
+
+预期画面：每一步都有明确输出；`self-test` 会打印工具清单与通过项。
+
+旁白："环境配置只有三步：激活 conda 环境、pip 安装、source 环境变量；
+key 不落屏幕；最后 self-test 自检命令行与 MCP 都能用。"
+
+### 真·从零版（想演示全新安装时用，约 10 分钟，回放被压缩到 2 分钟）
+
+```bash
+conda create -y -n gemflow_demo python=3.10
+conda activate gemflow_demo
+cd ~/gemflow-skill
+pip install -e '.[mcp]' --progress-bar off
+# 可选：MEMOTE 与群落依赖较大，可另装或跳过
+pip install memote micom --progress-bar off -q
+gemflow -h | head -5
+```
+
+注意：`gemflow_demo` 是独立环境，后面所有演示命令都要先
+`conda activate gemflow_demo`；或录完就删掉 `conda env remove -n gemflow_demo`。
+
 ## 第 0 步：一次性准备（约 2 分钟）
 
 输入：
