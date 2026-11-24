@@ -85,6 +85,12 @@ def _run_dir(run_id: str, create: bool = True) -> Path:
         raise ValueError("run_id must match [A-Za-z0-9._-]{1,80}")
     primary = RUNS / run_id
     if create:
+        if primary.exists():
+            return primary
+        for root in _run_roots()[1:]:
+            d = root / run_id
+            if d.exists():
+                return d
         primary.mkdir(parents=True, exist_ok=True)
         return primary
     # read-only lookup: do NOT create an empty directory on a wrong root
