@@ -804,6 +804,7 @@ def status_run(run_id: str, lines: int = 30) -> dict:
     failed = [name for name, value in st.items() if value == "failed"]
     pause = _read_pause(d)
     cfg = state.get("config") or {}
+    stalled = [] if running else [n for n, v in st.items() if v == "running"]
 
     if pause and not failed and not running:
         nxt = "gemflow_continue"
@@ -823,6 +824,10 @@ def status_run(run_id: str, lines: int = 30) -> dict:
     elif failed:
         question = None
         nxt = "inspect gemflow_logs; fix and call gemflow_start to resume"
+    elif stalled:
+        question = None
+        nxt = ("gemflow_start (resume stalled stage: "
+               + ",".join(stalled) + ")")
     elif running:
         question = None
         nxt = "poll gemflow_status; meanwhile collect literature facts"
