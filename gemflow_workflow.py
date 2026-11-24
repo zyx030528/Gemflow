@@ -753,40 +753,56 @@ def _stage_status(d: Path, name: str) -> str:
     return p.read_text(encoding="utf-8").strip() if p.exists() else "pending"
 
 
-def _log_progress(d) -> dict:
-    """Parse the current item + [i/n] progress out of gapseq.log.
+def _active_log(d):
+    """Newest log that actually contains gapseq's per-step output."""
+    cands = []
+    try:
+        cands += list(d.glob("logs/*.log"))
+        cands += list(d.glob("*find_aligner.log"))
+        cands += [p for p in d.glob("*.log") if p.name != "gapseq.log"]
+    except Exception:
+        return None
+    cands = [p for p in cands if p.is_file()]
+    if not cands:
+        return None
+    return max(cands, key=lambda p: p.stat().st_mtime)
 
-    gapseq find prints one line per candidate reaction, e.g.
-    "[123/1234] Reaction: 2-oxoglutarate ...". This surfaces that
-    granularity in `gemflow status`.
+
+def _log_progress(d) -> dict:
+    """Parse the current item + [i/n] progress out of the newest stage log.
+
+    gapseq keeps per-reaction detail in logs/<stage>.log and
+    *-find_aligner.log; gapseq.log only holds wrapper lines.
     """
     out: dict = {}
+    path = _active_log(d)
+    if path is None:
+        path = d / "gapseq.log"
     try:
-        text = (d / "gapseq.log").read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     except Exception:
         return out
     if not lines:
         return out
+    out["source"] = str(path)
     out["current_line"] = lines[-1][-160:]
-    for ln in reversed(lines[-500:]):
+    for ln in reversed(lines[-800:]):
         m = re.search(r"\[(\d+)\s*/\s*(\d+)\]", ln)
         if m:
             done, total = int(m.group(1)), int(m.group(2))
-            out["done"] = done
-            out["total"] = total
-            out["pct"] = round(100.0 * done / max(1, total), 1)
-            out["line"] = ln[-160:]
+            out.update(done=done, total=total,
+                       pct=round(100.0 * done / max(1, total), 1),
+                       line=ln[-160:])
             break
-    # gapseq transport stage prints "gene x/y" style lines too
     if "done" not in out:
-        for ln in reversed(lines[-500:]):
+        for ln in reversed(lines[-800:]):
             m = re.search(r"(\d+)\s*/\s*(\d+)", ln)
             if m and int(m.group(2)) > 1:
-                out["done"] = int(m.group(1))
-                out["total"] = int(m.group(2))
-                out["pct"] = round(100.0 * out["done"] / out["total"], 1)
-                out["line"] = ln[-160:]
+                out.update(done=int(m.group(1)), total=int(m.group(2)),
+                           pct=round(100.0 * int(m.group(1)) /
+                                     int(m.group(2)), 1),
+                           line=ln[-160:])
                 break
     return out
 
@@ -859,6 +875,8 @@ def status_run(run_id: str, lines: int = 30) -> dict:
         "model": str(model) if model.exists() else None,
         "elapsed_s": None,
         "progress": _log_progress(d),
+        "stage_log": str(alog) if (alog := _active_log(d)) else "",
+        "stage_log_tail": _tail(alog, 12) if alog else "",
         "log_tail": _tail(d / "gapseq.log", lines),
         "next_step": nxt,
     }
