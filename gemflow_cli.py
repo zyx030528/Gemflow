@@ -700,7 +700,7 @@ def _spawn_detached(argv):
     logdir = Path(runs) / "_logs"
     logdir.mkdir(parents=True, exist_ok=True)
     log = logdir / f"detached_{time.strftime('%Y%m%d_%H%M%S')}.log"
-    cmd = [sys.executable, "-m", "gemflow_cli"] + argv
+    cmd = [sys.executable, "-u", "-m", "gemflow_cli"] + argv
     fh = open(log, "ab")
     p = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT,
                          start_new_session=True, cwd=os.getcwd(),
