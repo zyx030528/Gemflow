@@ -476,6 +476,8 @@ Examples:
                    help="-v info / -vv debug; default: only the final JSON")
     s.add_argument("-q", "--quiet", action="store_true")
     s.add_argument("--poll", type=float, default=10.0)
+    s.add_argument("--detach", action="store_true",
+                   help="launch in background and return immediately")
 
     def _run(a):
         return _json(w.run_one_line(
@@ -518,6 +520,8 @@ Examples:
     s.add_argument("--no-analyze", action="store_true")
     s.add_argument("-v", "--verbose", action="count", default=0)
     s.add_argument("--poll", type=float, default=10.0)
+    s.add_argument("--detach", action="store_true",
+                   help="launch in background and return immediately")
 
     def _build(a):
         return _json(w.build_run(
@@ -546,6 +550,8 @@ Examples:
     s.add_argument("--community", default="")
     s.add_argument("-v", "--verbose", action="count", default=0)
     s.add_argument("--poll", type=float, default=10.0)
+    s.add_argument("--detach", action="store_true",
+                   help="launch in background and return immediately")
 
     def _all(a):
         return _json(w.all_run(
@@ -684,6 +690,25 @@ Usage
 """
 
 
+def _spawn_detached(argv):
+    """Re-launch this CLI in a new session so the caller can keep typing."""
+    import os
+    import subprocess
+    import time
+    from pathlib import Path
+    runs = os.environ.get("GEMFLOW_RUNS") or str(Path.cwd() / "runs")
+    logdir = Path(runs) / "_logs"
+    logdir.mkdir(parents=True, exist_ok=True)
+    log = logdir / f"detached_{time.strftime('%Y%m%d_%H%M%S')}.log"
+    cmd = [sys.executable, "-m", "gemflow_cli"] + argv
+    fh = open(log, "ab")
+    p = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT,
+                         start_new_session=True, cwd=os.getcwd(),
+                         env=dict(os.environ))
+    return {"detached": True, "pid": p.pid, "log": str(log),
+            "next_step": "gemflow status RUN_ID (or tail -f the log)"}
+
+
 def main(argv=None):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -701,6 +726,9 @@ def main(argv=None):
         else:
             print(GROUPED_HELP)
         return 0
+    if "--detach" in argv:
+        clean = [x for x in argv if x != "--detach"]
+        return _json(_spawn_detached(clean))
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
