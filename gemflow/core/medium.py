@@ -300,6 +300,20 @@ def substrate_panel():
         ("cpd00036", "Succinate"),
         ("cpd00065", "L-Tryptophan"),
         ("cpd11617", "Oligopeptide (generic)"),
+        # —— 扩展面板（cpd ID 已在本项目 E. coli 模型中核实）——
+        ("cpd00159", "L-Lactate"),
+        ("cpd00221", "D-Lactate"),
+        ("cpd00208", "Lactose"),
+        ("cpd01354", "beta-Lactose"),
+        ("cpd00280", "D-Galacturonate"),
+        ("cpd00653", "D-Galactonate"),
+        ("cpd00453", "1,2-Propanediol"),
+        ("cpd01861", "(R)-1,2-Propanediol"),
+        ("cpd01618", "1,3-Propanediol"),
+        ("cpd22614", "Sulfoquinovose"),
+        ("cpd00020", "Pyruvate"),
+        ("cpd00047", "Formate"),
+        ("cpd00363", "Ethanol"),
     ]
     # 去重
     seen, out = set(), []
