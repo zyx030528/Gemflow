@@ -43,7 +43,7 @@ async def main() -> int:
             print("environment:", env.content[0].text)
 
             runs = await session.call_tool("gemflow_list_runs", {})
-            if runs.isError:
+            if runs.is_error:
                 print("list_runs error:", runs)
             else:
                 print("runs:", json.dumps(json.loads(runs.content[0].text),
