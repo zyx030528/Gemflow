@@ -35,16 +35,33 @@ pytest tests -q       # 26+ 项测试
 gemflow-mcp --self-test
 ```
 
-## 2. `gemflow -h` 逐行解释
+## 2. `gemflow -h` 逐行解释（新版：分组帮助）
+
+敲 `gemflow` 或 `gemflow -h` 会打印分组帮助（不再是 28 个命令平铺）：
 
 ```text
-usage: gemflow [-h] {init,configure,start,status,...,run,revise,build,all,...}
-  ↑ 第一行：gemflow 后面必须跟一个子命令（大括号里是全部分项）
+常用命令（日常 90% 只用这 8 个）
+  run / revise / build / all / status / logs / analyze / report
 
--h, --help    只打帮助就退出
+进阶命令（按场景分组，需要时再用）
+  文献层    research verify-citations apply-facts gold ablation
+  重建交互  init configure start continue cancel resume watch pipeline auto
+  校正      pre-draft import-eggnog import-interpro save-annotations
+            annotations table-rule apply-rule add-reaction curate
+            diagnose rebuild optimize-corrections
+  验证      validate review compare calibrate memote
+  群落      community dfba
+  其他      rules help
 ```
 
-### 子命令清单（一行一个）
+两行用法：
+
+```text
+gemflow <命令> -h      该命令的全部选项与默认值
+gemflow help --all     完整指南（含示例与交互模式）
+```
+
+### 每个命令一句话（含进阶）
 
 | 命令 | 一句话 |
 |---|---|

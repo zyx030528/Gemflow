@@ -736,7 +736,45 @@ def _stage_status(d: Path, name: str) -> str:
     return p.read_text(encoding="utf-8").strip() if p.exists() else "pending"
 
 
-def status_run(run_id: str) -> dict:
+def _log_progress(d) -> dict:
+    """Parse the current item + [i/n] progress out of gapseq.log.
+
+    gapseq find prints one line per candidate reaction, e.g.
+    "[123/1234] Reaction: 2-oxoglutarate ...". This surfaces that
+    granularity in `gemflow status`.
+    """
+    out: dict = {}
+    try:
+        text = (d / "gapseq.log").read_text(encoding="utf-8", errors="replace")
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    except Exception:
+        return out
+    if not lines:
+        return out
+    out["current_line"] = lines[-1][-160:]
+    for ln in reversed(lines[-500:]):
+        m = re.search(r"\[(\d+)\s*/\s*(\d+)\]", ln)
+        if m:
+            done, total = int(m.group(1)), int(m.group(2))
+            out["done"] = done
+            out["total"] = total
+            out["pct"] = round(100.0 * done / max(1, total), 1)
+            out["line"] = ln[-160:]
+            break
+    # gapseq transport stage prints "gene x/y" style lines too
+    if "done" not in out:
+        for ln in reversed(lines[-500:]):
+            m = re.search(r"(\d+)\s*/\s*(\d+)", ln)
+            if m and int(m.group(2)) > 1:
+                out["done"] = int(m.group(1))
+                out["total"] = int(m.group(2))
+                out["pct"] = round(100.0 * out["done"] / out["total"], 1)
+                out["line"] = ln[-160:]
+                break
+    return out
+
+
+def status_run(run_id: str, lines: int = 30) -> dict:
     state = _load_state(run_id)
     d = _run_dir(run_id)
     stages = ["find", "find-transport", "draft", "medium", "fill"]
@@ -798,7 +836,8 @@ def status_run(run_id: str) -> dict:
         "failed_stages": failed,
         "model": str(model) if model.exists() else None,
         "elapsed_s": None,
-        "log_tail": _tail(d / "gapseq.log", 30),
+        "progress": _log_progress(d),
+        "log_tail": _tail(d / "gapseq.log", lines),
         "next_step": nxt,
     }
     if question:

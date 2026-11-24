@@ -114,9 +114,11 @@ Examples:
     s.add_argument("run_id")
     s.set_defaults(func=lambda a: _json(w.start_run(a.run_id)))
 
-    s = sub.add_parser("status", help="show stage status and pending question")
+    s = sub.add_parser("status", help="show stage status, [i/n] progress and log tail")
     s.add_argument("run_id")
-    s.set_defaults(func=lambda a: _json(w.status_run(a.run_id)))
+    s.add_argument("--lines", type=int, default=30,
+                   help="log tail lines to return (default 30)")
+    s.set_defaults(func=lambda a: _json(w.status_run(a.run_id, a.lines)))
 
     s = sub.add_parser("cancel", help="terminate a detached gapseq job")
     s.add_argument("run_id")
@@ -652,11 +654,53 @@ Examples:
     return p
 
 
+GROUPED_HELP = """\
+gemflow —— 基因组 → gapseq GEM → 证据校正 → 分析 → 群落
+
+常用命令（日常 90% 只用这 8 个）
+  run       基因组 → find 三张表（可选 eggNOG/InterPro 注释）
+  revise    注释/文献证据校正三张表 → 重跑 draft
+  build     draft → medium → fill → analyze（可加 --memote）
+  all       run + revise + build + memote + report 一条命令全自动
+  status    阶段状态 + [i/n] 实时进度 + 日志尾部 + 下一步
+  logs      查看阶段日志
+  analyze   底物 / 营养缺陷 / FVA / 敲除 / 热力学探针
+  report    汇总报告 report.md
+
+进阶命令（按场景分组，需要时再用）
+  文献层    research verify-citations apply-facts gold ablation
+  重建交互  init configure start continue cancel resume watch pipeline auto
+  校正      pre-draft import-eggnog import-interpro save-annotations
+            annotations table-rule apply-rule add-reaction curate
+            diagnose rebuild optimize-corrections
+  验证      validate review compare calibrate memote
+  群落      community dfba
+  其他      rules help
+
+用法
+  gemflow <命令> -h      该命令的全部选项与默认值
+  gemflow help --all     完整指南（含示例与交互模式）
+  gemflow help           本页
+"""
+
+
 def main(argv=None):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help"):
+        print(GROUPED_HELP)
+        return 0
+    if argv[0] == "help":
+        if "--all" in argv:
+            print(GROUPED_HELP)
+            print("\n" + FULL_HELP)
+        else:
+            print(GROUPED_HELP)
+        return 0
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
