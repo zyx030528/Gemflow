@@ -1339,7 +1339,7 @@ def _wait_pause(run_id: str, expect: str, poll: float, verbose: int) -> dict:
         if st.get("failed_stages"):
             raise RuntimeError(_fail_msg(run_id, st))
         pause = _read_pause(d)
-        if (d / f"stage_{expect}.done").exists() and pause == expect:
+        if (d / f"stage_{expect}.done").exists() and pause in (expect, ""):
             return st
         if pause and pause != expect:
             # auto-advance through earlier interactive pauses
@@ -1374,7 +1374,7 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
     prof = profile or init.get("suggested_profile") or ""
     configure_run(rid, domain=domain, bitscore=bitscore, pathways=pathways,
                   medium=medium, threads=threads, profile=prof,
-                  interactive=True, gapseq_verbose=gapseq_verbose)
+                  interactive=False, gapseq_verbose=gapseq_verbose)
     start_run(rid, skip_question=True)
     # "find" stop point = find + find-transport: all three tables are ready.
     st = _wait_pause(rid, "find-transport", poll, verbose)
