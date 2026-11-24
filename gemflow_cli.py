@@ -655,32 +655,32 @@ Examples:
 
 
 GROUPED_HELP = """\
-gemflow —— 基因组 → gapseq GEM → 证据校正 → 分析 → 群落
+gemflow - genome -> gapseq GEM -> evidence-gated curation -> analysis -> community
 
-常用命令（日常 90% 只用这 8 个）
-  run       基因组 → find 三张表（可选 eggNOG/InterPro 注释）
-  revise    注释/文献证据校正三张表 → 重跑 draft
-  build     draft → medium → fill → analyze（可加 --memote）
-  all       run + revise + build + memote + report 一条命令全自动
-  status    阶段状态 + [i/n] 实时进度 + 日志尾部 + 下一步
-  logs      查看阶段日志
-  analyze   底物 / 营养缺陷 / FVA / 敲除 / 热力学探针
-  report    汇总报告 report.md
+Common commands (8 you need 90% of the time)
+  run       genome -> find tables (+ optional eggNOG/InterPro annotation)
+  revise    correct tables with annotation/literature evidence; rerun draft
+  build     draft -> medium -> fill -> analyze (add --memote to QC)
+  all       run + revise + build + memote + report in one shot
+  status    stage status + live [i/n] progress + log tail + next step
+  logs      show stage logs
+  analyze   substrate / auxotrophy / FVA / knockout / thermodynamics probes
+  report    write report.md
 
-进阶命令（按场景分组，需要时再用）
-  文献层    research verify-citations apply-facts gold ablation
-  重建交互  init configure start continue cancel resume watch pipeline auto
-  校正      pre-draft import-eggnog import-interpro save-annotations
-            annotations table-rule apply-rule add-reaction curate
-            diagnose rebuild optimize-corrections
-  验证      validate review compare calibrate memote
-  群落      community dfba
-  其他      rules help
+Advanced commands (grouped by scenario)
+  literature  research verify-citations apply-facts gold ablation
+  interactive init configure start continue cancel resume watch pipeline auto
+  curation    pre-draft import-eggnog import-interpro save-annotations
+              annotations table-rule apply-rule add-reaction curate
+              diagnose rebuild optimize-corrections
+  validation  validate review compare calibrate memote
+  community   community dfba
+  misc        rules help
 
-用法
-  gemflow <命令> -h      该命令的全部选项与默认值
-  gemflow help --all     完整指南（含示例与交互模式）
-  gemflow help           本页
+Usage
+  gemflow <command> -h    all options for one command
+  gemflow help --all      full guide (examples + interactive mode)
+  gemflow help            this page
 """
 
 

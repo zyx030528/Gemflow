@@ -37,28 +37,28 @@ gemflow-mcp --self-test
 
 ## 2. `gemflow -h` 逐行解释（新版：分组帮助）
 
-敲 `gemflow` 或 `gemflow -h` 会打印分组帮助（不再是 28 个命令平铺）：
+敲 `gemflow` 或 `gemflow -h` 会打印分组帮助（英文，界面统一英文）：
 
 ```text
-常用命令（日常 90% 只用这 8 个）
+Common commands (8 you need 90% of the time)
   run / revise / build / all / status / logs / analyze / report
 
-进阶命令（按场景分组，需要时再用）
-  文献层    research verify-citations apply-facts gold ablation
-  重建交互  init configure start continue cancel resume watch pipeline auto
-  校正      pre-draft import-eggnog import-interpro save-annotations
-            annotations table-rule apply-rule add-reaction curate
-            diagnose rebuild optimize-corrections
-  验证      validate review compare calibrate memote
-  群落      community dfba
-  其他      rules help
+Advanced commands (grouped by scenario)
+  literature  research verify-citations apply-facts gold ablation
+  interactive init configure start continue cancel resume watch pipeline auto
+  curation    pre-draft import-eggnog import-interpro save-annotations
+              annotations table-rule apply-rule add-reaction curate
+              diagnose rebuild optimize-corrections
+  validation  validate review compare calibrate memote
+  community   community dfba
+  misc        rules help
 ```
 
 两行用法：
 
 ```text
-gemflow <命令> -h      该命令的全部选项与默认值
-gemflow help --all     完整指南（含示例与交互模式）
+gemflow <command> -h    all options for one command
+gemflow help --all      full guide (examples + interactive mode)
 ```
 
 ### 每个命令一句话（含进阶）

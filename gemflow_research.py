@@ -542,10 +542,10 @@ def verify_citations(run_id: str) -> dict:
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # human-readable audit table (paper figure 3 material)
-    lines = ["# 文献事实审计表", "",
-             f"- 物种: {species}", f"- 事实数: {len(checked)}",
-             f"- 验证通过: {len(verified)}", "",
-             "| 表型 | target | statement | 语境 | PMID | 状态 | 引用句 |",
+    lines = ["# Literature fact audit", "",
+             f"- species: {species}", f"- facts: {len(checked)}",
+             f"- verified: {len(verified)}", "",
+             "| phenotype | target | statement | context | PMID | status | quote |",
              "|---|---|---|---|---|---|---|"]
     for c in checked:
         lines.append(
