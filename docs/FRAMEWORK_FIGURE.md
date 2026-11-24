@@ -15,14 +15,35 @@ python scripts/make_framework_figure.py
 
 ```mermaid
 flowchart LR
-  G[基因组 FASTA] --> S[gapseq 重建<br/>find → 三张表<br/>draft → medium → fill]
-  A[官方注释<br/>eggNOG / InterPro] --> R[证据门控校正 revise<br/>R1–R7 · 无证据不改]
-  S --> R
-  R --> V[分析 · 体检 · 验证<br/>analyze / memote<br/>validate vs 金标准]
-  L[LLM 文献层<br/>research → verify → apply<br/>三道闸门 + 语境过滤] -->|verified facts| R
-  V --> C[群落<br/>MICOM 静态 + dFBA 动态]
-  V -.->|review → curate → rebuild<br/>证据校正环| S
-  V -.->|三层消融 A/B/C| L
+  G[genome.fna] --> S1["① find<br/>gemflow run -e -i"]
+  S1 --> F1[三张表.tbl]
+  F1 --> S2["② revise<br/>gemflow revise"]
+  S2 --> F2[修订三张表]
+  F2 --> S3["③ build<br/>gemflow build"]
+  S3 --> F3[model.xml]
+  F3 --> S4["④ memote"]
+  S4 --> S5["⑤ analyze"]
+  S5 --> S6["⑥ validate vs 金标准"]
+  S6 --> S7["⑦ community<br/>MICOM/dFBA"]
+  S7 --> R[群落结果]
+  A[官方注释<br/>eggNOG/InterPro] --> S1
+  L[LLM 文献层<br/>research→verify→apply<br/>三道闸门] -->|verified facts| S2
+  C[review→curate→rebuild] -.->|证据校正环| S1
+  S6 -.->|不一致| C
+  S6 -.->|A/B/C 消融| L
+```
+
+## 图上的七个步骤与命令对照
+
+| 步骤 | gemflow 命令 | 中间产物 |
+|---|---|---|
+| ① find | gemflow run -e -i | 三张表.tbl |
+| ② revise | gemflow revise --apply | 修订三张表 |
+| ③ build | gemflow build | model.xml |
+| ④ memote | gemflow memote | memote.html |
+| ⑤ analyze | gemflow analyze | analysis/*.tsv |
+| ⑥ validate | gemflow validate --dataset gold.tsv | accuracy/F1/MCC |
+| ⑦ community | gemflow community / dfba | 群落结果 |
 ```
 
 ## 图的三个“循环”怎么讲

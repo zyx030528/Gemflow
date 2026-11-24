@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Render the detailed gemflow framework figure (SVG + PNG).
+"""gapseq-style detailed gemflow framework figure.
 
-Chain: genome -> find -> revise(证据门控) -> draft/fill -> memote ->
-analyze/validate -> community, plus the correction loop and the LLM
-literature layer with its three gates.
+Two snake rows of step boxes (each annotated with its gemflow command),
+file chips between stages, a top band with annotation + LLM literature
+layer, and a dashed correction loop. Outputs SVG + PNG(300dpi).
 """
 import matplotlib
 matplotlib.use("Agg")
@@ -12,8 +12,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
 plt.rcParams["font.family"] = "sans-serif"
-for cand in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC",
-             "DejaVu Sans"):
+for cand in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "DejaVu Sans"):
     try:
         matplotlib.font_manager.findfont(cand, fallback_to_default=False)
         plt.rcParams["font.sans-serif"] = [cand]
@@ -22,100 +21,129 @@ for cand in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC",
         continue
 plt.rcParams["axes.unicode_minus"] = False
 
-C_MAIN = "#2B5C8A"
-C_EVID = "#8A6D2B"
-C_LOOP = "#8A3B3B"
-C_LLM = "#3B6B4F"
+C_STEP = "#2B5C8A"   # gemflow 步骤
+C_FILE = "#666666"   # 中间产物
+C_LOOP = "#8A3B3B"   # 校正环
+C_LLM = "#3B6B4F"    # LLM 层
 C_BG = "#FBFBF8"
 
-fig, ax = plt.subplots(figsize=(15.0, 9.0))
+fig, ax = plt.subplots(figsize=(15.5, 9.5))
 ax.set_xlim(0, 100)
-ax.set_ylim(0, 62)
+ax.set_ylim(0, 63)
 ax.axis("off")
 fig.patch.set_facecolor(C_BG)
 
 
-def box(x, y, w, h, title, lines=(), fc="#FFFFFF", ec=C_MAIN, fs=11.5):
+def box(x, y, w, h, title, lines=(), fc="#FFFFFF", ec=C_STEP, fs=10.5,
+        mono_lines=()):
     p = FancyBboxPatch((x - w / 2, y - h / 2), w, h,
-                       boxstyle="round,pad=0.6,rounding_size=1.2",
-                       linewidth=1.6, edgecolor=ec, facecolor=fc, zorder=2)
+                       boxstyle="round,pad=0.5,rounding_size=1.0",
+                       linewidth=1.5, edgecolor=ec, facecolor=fc, zorder=2)
     ax.add_patch(p)
-    ax.text(x, y + h / 2 - 1.1, title, ha="center", va="center",
+    ax.text(x, y + h / 2 - 1.0, title, ha="center", va="center",
             fontsize=fs, fontweight="bold", color=ec, zorder=3)
-    for i, ln in enumerate(lines):
-        ax.text(x, y + h / 2 - 3.1 - i * 1.9, ln, ha="center", va="center",
-                fontsize=8.0, color="#333333", zorder=3)
-    return p
+    i = 1
+    for ln in lines:
+        ax.text(x, y + h / 2 - 2.0 - i * 1.7, ln, ha="center", va="center",
+                fontsize=7.6, color="#333333", zorder=3)
+        i += 1
+    for ln in mono_lines:
+        ax.text(x, y - h / 2 + 1.0 - (len(mono_lines) - 1) * 1.4 +
+                mono_lines.index(ln) * 1.4 + 0.2, ln, ha="center", va="top",
+                fontsize=6.6, family="monospace", color=C_STEP, zorder=3)
 
 
-def arrow(x1, y1, x2, y2, color=C_MAIN, style="-", lw=1.8):
+def chip(x, y, w, h, text, ec=C_FILE):
+    p = FancyBboxPatch((x - w / 2, y - h / 2), w, h,
+                       boxstyle="round,pad=0.35,rounding_size=0.9",
+                       linewidth=1.0, edgecolor=ec, facecolor="#F2F2EE",
+                       zorder=2)
+    ax.add_patch(p)
+    ax.text(x, y, text, ha="center", va="center", fontsize=6.8,
+            color="#444444", zorder=3)
+
+
+def arrow(x1, y1, x2, y2, color=C_STEP, style="-", lw=1.6):
     a = FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="-|>",
-                        mutation_scale=16, linewidth=lw, color=color,
+                        mutation_scale=13, linewidth=lw, color=color,
                         linestyle=style, zorder=1)
     ax.add_patch(a)
     return a
 
 
-# ---------- row 1: reconstruction + evidence-gated correction ----------
-y = 46
-box(9, y, 14, 9, "基因组 / 蛋白 FASTA", ["genome.fna/.faa"])
-arrow(16, y, 20, y)
-box(27, y, 14, 9, "gapseq find", ["三张表", "(官方 CLI)"])
-arrow(34, y, 38, y)
-box(45, y, 14, 9, "证据门控校正 revise", [
-    "注释证据 eggNOG/InterPro",
-    "文献事实：存在/一致/语境",
-    "R1–R7 · 无证据不改"], ec=C_EVID)
-arrow(52, y, 56, y)
-box(63, y, 14, 9, "draft → medium → fill", [
-    "官方 gapseq",
-    "实验培养基可选"])
+# ================= row 1: reconstruction =================
+y1 = 50
+chip(6, y1, 11, 7, "genome.fna")
+box(20, y1, 11, 9, "① find",
+    ["官方注释 →", "gapseq find"],
+    mono_lines=("gemflow run -e -i",))
+chip(33, y1, 10, 7, "三张表.tbl")
+box(46, y1, 11, 9, "② revise",
+    ["R1–R7", "无证据不改"], ec=C_LLM,
+    mono_lines=("gemflow revise",))
+chip(59, y1, 10, 7, "修订三张表")
+box(72, y1, 11, 9, "③ build",
+    ["draft→medium→fill", "gapseq 官方"],
+    mono_lines=("gemflow build",))
+chip(85, y1, 9, 7, "model.xml")
 
-# ---------- row 2: quality + validation + community ----------
+arrow(11.5, y1, 14.5, y1)
+arrow(25.5, y1, 28, y1)
+arrow(38, y1, 40.5, y1)
+arrow(51.5, y1, 54, y1)
+arrow(64, y1, 66.5, y1)
+arrow(77.5, y1, 80.5, y1)
+
+# ================= row 2: quality/validation/community =================
 y2 = 30
-box(47, y2, 14, 9, "MEMOTE 体检", ["质检 score",
-                                "failed 清单"], ec="#6B6B8A")
-box(64, y2, 14, 9, "分析 · 验证", ["analyze / validate",
-                                "金标准：KEIO/EcoCyc/iMR539"])
-box(81, y2, 14, 9, "群落模拟", ["MICOM 静态",
-                              "dFBA 动态"])
-arrow(63, 41.5, 48, 34.5)
-arrow(54, y2, 57, y2)
-arrow(71, y2, 74, y2)
+# bus from model.xml down and left into row 2
+arrow(85, 45.5, 85, 40)
+arrow(85, 40, 25.5, 40)
+arrow(25.5, 40, 25.5, 34.5)
 
-# ---------- annotation feeding ----------
-box(27, 58, 24, 7, "官方注释", ["eggNOG-mapper · InterProScan"],
-    ec="#666666")
-arrow(39, 55.2, 45, 51.8, color=C_EVID)
+box(20, y2, 11, 9, "④ memote", ["官方质检", "score/failed"],
+    mono_lines=("gemflow memote",))
+box(33, y2, 11, 9, "⑤ analyze", ["底物/营养缺陷/", "FVA/敲除/热力学"],
+    mono_lines=("gemflow analyze",))
+box(46, y2, 11, 9, "⑥ validate", ["vs 金标准", "KEIO/EcoCyc/iMR539"],
+    mono_lines=("gemflow validate",))
+box(59, y2, 11, 9, "⑦ community", ["MICOM 静态", "dFBA 动态"],
+    mono_lines=("gemflow community",))
+chip(72, y2, 9, 7, "群落结果")
 
-# ---------- LLM literature layer ----------
-box(45, 18, 34, 7, "LLM 文献层（只做调研，不改模型）", [
-    "research：Europe PMC 检索 + 抽取（PMID+原句）",
-    "verify-citations：存在性 / 一致性 / 方向",
-    "apply-facts：语境过滤（wild_type 才入数据集）"],
-    fc="#F3F7F3", ec=C_LLM, fs=11.5)
-arrow(45, 21.5, 45, 41.5, color=C_LLM)
-ax.text(49, 31, "verified facts", fontsize=8.5, color=C_LLM)
+arrow(25.5, y2, 27.5, y2)
+arrow(38.5, y2, 40.5, y2)
+arrow(51.5, y2, 53.5, y2)
+arrow(64.5, y2, 67.5, y2)
 
-# ---------- correction loop ----------
-box(20, 18, 14, 7, "curate / rebuild", ["review→curate",
-                                        "R3 seal · R2/R7 补反应"], ec=C_LOOP)
-arrow(64, 25.5, 64, 11, color=C_LOOP, style="--")
-arrow(64, 11, 27, 11, color=C_LOOP, style="--")
-arrow(27, 11, 27, 18, color=C_LOOP, style="--")
-arrow(20, 21.5, 20, 41.5, color=C_LOOP, style="--")
-ax.text(45, 9.6, "review → curate → rebuild（证据校正环）",
-        ha="center", fontsize=9.5, color=C_LOOP)
+# ================= top band: annotation + LLM layer =================
+box(20, 59, 24, 7, "官方注释", ["eggNOG-mapper · InterProScan"], ec="#777777")
+arrow(20, 55.5, 20, 54.5, color="#777777")
 
-# ---------- ablation feedback ----------
-ax.text(64, 7.2, "三层消融 A/B/C 评估两层增益",
-        ha="center", fontsize=8.8, color="#555555")
+box(58, 59, 26, 7, "LLM 文献层（不改模型）", [
+    "research → verify → apply",
+    "三道闸门：存在性 / 一致性 / 语境"], fc="#F3F7F3", ec=C_LLM)
+arrow(50, 55.5, 50, 54.5, color=C_LLM)
+ax.text(55, 58.2, "verified facts", fontsize=7.5, color=C_LLM)
 
-# ---------- title & legend ----------
-ax.text(50, 60.6, "gemflow：证据门控的基因组尺度代谢模型工作流",
+# ================= correction loop (bottom) =================
+box(34, 13, 26, 7, "review → curate → rebuild", ["证据校正环",
+                                                "R3 seal · R2/R7 补反应"],
+    fc="#FDF5F5", ec=C_LOOP)
+arrow(46, 25.5, 46, 16.5, color=C_LOOP, style="--")
+arrow(25, 16.5, 25, 45.5, color=C_LOOP, style="--")
+ax.text(52, 19.5, "不一致 → 校正", fontsize=8.5, color=C_LOOP)
+
+# ablation feedback: validate -> LLM layer
+arrow(48, 34.5, 53.5, 34.5, color=C_LLM, style="--", lw=1.3)
+arrow(53.5, 34.5, 53.5, 55.5, color=C_LLM, style="--", lw=1.3)
+ax.text(57.5, 44.5, "A/B/C 消融", fontsize=7.5, color=C_LLM)
+
+# ================= title & legend =================
+ax.text(50, 61.8, "gemflow：证据门控的基因组尺度代谢模型工作流",
         ha="center", fontsize=15, fontweight="bold", color="#111111")
-ax.text(2, 3.2, "实线 = 数据流；虚线 = 校正反馈环。LLM 只提供带引文的证据，"
-                "所有模型修改都由确定性规则执行；金标准只来自实验数据。",
+ax.text(2, 3.2, "蓝框 = gemflow 步骤（框内为对应命令）；灰片 = 中间产物；"
+                "绿框 = LLM 文献层；红虚线 = 证据校正环。",
         ha="left", fontsize=9, color="#555555")
 
 plt.subplots_adjust(left=0.01, right=0.99, top=0.99, bottom=0.01)
