@@ -23,7 +23,8 @@ from gemflow.profiles import load_profile
 
 def _read(path: str) -> list[dict]:
     with open(path, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f, delimiter="\t"))
+        lines = [ln for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+    return list(csv.DictReader(lines, delimiter="\t"))
 
 
 def _as_bool(value) -> bool:
