@@ -126,16 +126,23 @@ def main():
     ax.legend(loc="lower right")
     ax.set_title("Carbon source utilization (✓/✗ = experiment)")
 
-    # auxotrophy (AA names)
+    # auxotrophy (AA names, relative growth = mu_without / mu_base)
     ax = axes[0][1]
     x = np.arange(len(anames))
-    ax.plot(x, muA, "o-", color=A_COL, label="A", lw=1.2)
-    ax.plot(x, muB, "s-", color=B_COL, label="B", lw=1.2)
+    baseA = axA.get("mu_base") or 1.0
+    baseB = axB.get("mu_base") or 1.0
+    relA = [m / baseA for m in muA]
+    relB = [m / baseB for m in muB]
+    ax.plot(x, relA, "o-", color=A_COL, label="A", lw=1.2)
+    ax.plot(x, relB, "s-", color=B_COL, label="B", lw=1.2)
+    ax.axhline(0.5, color="gray", ls="--", lw=0.8)
     ax.set_xticks(x)
     ax.set_xticklabels(anames, rotation=90, fontsize=7)
-    ax.set_ylabel("mu_without")
-    ax.legend()
-    ax.set_title("Auxotrophy drop-one (both prototroph = no harm)")
+    ax.set_ylim(0, 1.1)
+    ax.set_yticks([0, 0.5, 1.0])
+    ax.set_ylabel("relative growth after removal\n1 = prototroph, 0 = auxotroph")
+    ax.legend(loc="lower right")
+    ax.set_title("Amino acid requirement (drop-one)")
 
     # fva of sealed exchanges
     ax = axes[1][0]
