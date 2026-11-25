@@ -1136,6 +1136,13 @@ def curate_run(run_id: str, operations: list[dict], rationale: str = "",
     profile_name = cfg.get("profile") or state.get("profile")
 
     model = cobra.io.read_sbml_model(str(model_path))
+    # 保存原模型的培养基交换边界，curate 结束后原样还原，
+    # 避免 apply_profile/写盘时把 gapseq 培养基（O2/heme/无机盐等）清空。
+    medium_bounds = {
+        r.id: (float(r.lower_bound), float(r.upper_bound))
+        for r in model.reactions
+        if r.id.startswith("EX_") and r.lower_bound < 0
+    }
     if profile_name and not model_path.name.startswith("model_curated"):
         try:
             from gemflow.core import apply_profile
@@ -1178,6 +1185,13 @@ def curate_run(run_id: str, operations: list[dict], rationale: str = "",
 
     n = len(list(d.glob("model_curated_*.xml"))) + 1
     new_model = d / f"model_curated_{n:02d}.xml"
+    # 还原培养基（跳过本次显式封死的反应），保证 curate 后模型仍能生长
+    sealed = {a["reaction"] for a in applied if a["op"].startswith("seal")}
+    for rid, (lb, ub) in medium_bounds.items():
+        if rid in sealed:
+            continue
+        if rid in model.reactions:
+            model.reactions.get_by_id(rid).bounds = (lb, ub)
     cobra.io.write_sbml_model(model, str(new_model))
 
     entry = (

@@ -85,6 +85,11 @@ def substrate_screen(model, profile, substrates=None, uptake_flux=10.0,
                 rr = find_ex(m, cpd)
                 if orig is not None and rr is not None and orig.lower_bound < 0:
                     rr.bounds = (-uptake_flux, 0.0)
+            # 保留 curated 模型里被显式封死 (0,0) 的交换，避免被 base_medium 重开
+            for rr_src in model.reactions:
+                if rr_src.id.startswith("EX_") and rr_src.lower_bound == 0 \
+                        and rr_src.upper_bound == 0 and rr_src.id in m.reactions:
+                    m.reactions.get_by_id(rr_src.id).bounds = (0.0, 0.0)
         else:
             apply_profile(m, profile, with_uptake=False)  # 不开放 profile 碳源
         r = find_ex(m, sub["cpd"])
