@@ -149,12 +149,13 @@ def main():
         s = md.get("score")
         if isinstance(s, (int, float)):
             lines.append(f"MEMOTE score            : {s:.3f}")
-    lines += ["", "A -> B 变化:", f"  accuracy  {cA['accuracy']:.3f} -> {cB['accuracy']:.3f}",
+    lines += ["", "A -> B delta:", f"  accuracy  {cA['accuracy']:.3f} -> {cB['accuracy']:.3f}",
               f"  F1        {cA['f1'] or 0:.3f} -> {cB['f1'] or 0:.3f}",
               f"  MCC       {cA['mcc']:.3f} -> {cB['mcc']:.3f}"]
     ax.text(0.02, 0.98, "\n".join(lines), va="top", fontsize=10, family="monospace")
 
     fig.tight_layout()
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=200, facecolor="white")
     print("saved", a.out)
     print(json.dumps({"A": cA, "B": cB}, ensure_ascii=False, indent=2))
