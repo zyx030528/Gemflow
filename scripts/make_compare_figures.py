@@ -62,15 +62,19 @@ def main():
         if not Path(a.model_b).name.startswith("model_curated"):
             apply_medium_csv(mB, str(med))
 
-    # substrate panel from gold list
+    # substrate panel from gold list (+ experimental truth)
     panel = []
+    gold = {}
     gpath = Path(a.run_dir) / "gold_substrate.tsv"
     if gpath.exists():
         for ln in gpath.read_text(encoding="utf-8").splitlines():
             ln = ln.strip()
             if ln and not ln.startswith(("#", "condition")):
-                c = ln.split()[0]
+                parts = ln.split()
+                c = parts[0]
                 panel.append({"cpd": c, "name": c})
+                if len(parts) > 1:
+                    gold[c] = parts[1] == "1"
     ssA = substrate_screen(mA, prof, substrates=panel, preserve_medium=True)
     ssB = substrate_screen(mB, prof, substrates=panel, preserve_medium=True)
     labels = [ex_name(mA, r["substrate"]).replace("D-", "").replace("L-", "")
@@ -96,22 +100,31 @@ def main():
     fig, axes = plt.subplots(2, 2, figsize=(12, 8))
     fig.patch.set_facecolor("white")
 
-    # substrate (names + red highlight)
+    # substrate (names + red highlight + experimental truth column)
     ax = axes[0][0]
     idx = np.argsort(gA)
     y = np.arange(len(labels))
     ax.barh(y - 0.2, np.array(gA)[idx], 0.4, color=A_COL, label="A (gapseq)")
     ax.barh(y + 0.2, np.array(gB)[idx], 0.4, color=B_COL, label="B (curated)")
+    xmax = max(max(gA), max(gB)) if max(gA + gB) > 0 else 1.0
     for i in range(len(labels)):
-        name = labels[idx[i]]
-        if name in FIXED.values():
-            ax.text(np.array(gA)[idx[i]] + 0.02, i - 0.2, "A 错误", color=RED,
-                    va="center", fontsize=7)
+        if labels[idx[i]] in FIXED.values():
+            ax.text(np.array(gA)[idx[i]] + 0.02, i - 0.2, "A wrong",
+                    color=RED, va="center", fontsize=7)
+        cpd = ssA[idx[i]]["substrate"]
+        if cpd in gold:
+            ok = gold[cpd]
+            ax.text(xmax * 1.03, i, "✓" if ok else "✗", ha="center",
+                    va="center", color=GREEN if ok else RED, fontsize=10,
+                    fontweight="bold")
+    ax.text(xmax * 1.03, len(labels) - 0.3, "gold", ha="center",
+            fontsize=8, color="black")
     ax.set_yticks(y)
     ax.set_yticklabels([labels[i] for i in idx], fontsize=8)
     ax.set_xlabel("growth (1/h)")
-    ax.legend()
-    ax.set_title("Carbon source utilization")
+    ax.set_xlim(0, xmax * 1.12)
+    ax.legend(loc="lower right")
+    ax.set_title("Carbon source utilization (✓/✗ = experiment)")
 
     # auxotrophy (AA names)
     ax = axes[0][1]
