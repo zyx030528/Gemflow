@@ -20,7 +20,7 @@ import cobra
 
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False,
                      "axes.spines.right": False})
-A_COL, B_COL = "#78909C", "#2B5C8A"
+A_COL, B_COL = "#C62828", "#111111"
 GREEN, GREY = "#2E7D32", "#ECEFF1"
 
 
@@ -39,13 +39,21 @@ def conf(pred, gold, cpds):
         tp += e and p; fn += e and not p; fp += (not e) and p; tn += (not e) and (not p)
     n = tp + fp + tn + fn
     prec = tp / (tp + fp) if tp + fp else None
-    rec = tp / (tp + fn) if tp + fn else None
-    f1 = 2 * prec * rec / (prec + rec) if prec and rec else None
-    mcc = ((tp * tn - fp * fn) /
-           np.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
-           if (tp + fp) * (tp + fn) * (tn + fp) * (tn + fn) else 0.0)
+    sens = tp / (tp + fn) if tp + fn else None
+    spec = tn / (tn + fp) if tn + fp else None
+    f1 = 2 * prec * sens / (prec + sens) if prec and sens else None
     return dict(TP=tp, FP=fp, TN=tn, FN=fn, accuracy=(tp + tn) / n,
-                precision=prec or 0, recall=rec or 0, f1=f1 or 0, mcc=mcc)
+                precision=prec or 0, sensitivity=sens or 0,
+                specificity=spec or 0, f1=f1 or 0)
+
+
+def ex_name(model, cpd):
+    for r in model.reactions:
+        if r.id.startswith("EX_") and len(r.metabolites) == 1:
+            m = next(iter(r.metabolites))
+            if m.id.split("_")[0] == cpd:
+                return m.name or cpd
+    return cpd
 
 
 def main():
@@ -80,9 +88,9 @@ def main():
     gs = fig.add_gridspec(2, 2, height_ratios=[1, 1.1],
                           left=0.06, right=0.98, top=0.97, bottom=0.06)
 
-    # radar (5 metrics)
+    # radar (gapseq-style 5 metrics)
     ax = fig.add_subplot(gs[0, 0], polar=True)
-    metrics = ["accuracy", "precision", "recall", "f1", "mcc"]
+    metrics = ["accuracy", "precision", "sensitivity", "specificity", "f1"]
     ang = np.linspace(0, 2 * np.pi, len(metrics), endpoint=False).tolist()
     ang += ang[:1]
     for name, c, col in (("A", cA, A_COL), ("B", cB, B_COL)):
@@ -90,7 +98,7 @@ def main():
         ax.plot(ang, vals, color=col, lw=2, label=name)
         ax.fill(ang, vals, color=col, alpha=0.15)
     ax.set_xticks(ang[:-1]); ax.set_xticklabels(metrics, fontsize=10)
-    ax.set_ylim(-0.3, 1.1); ax.set_yticks([0, 0.5, 1.0])
+    ax.set_ylim(0, 1.1); ax.set_yticks([0, 0.5, 1.0])
     ax.legend(loc="upper right", bbox_to_anchor=(1.3, 1.1))
 
     # confusion bars
@@ -104,20 +112,15 @@ def main():
         ax.text(i + w / 2, cB[c] + 0.15, str(cB[c]), ha="center")
     ax.set_xticks(x); ax.set_xticklabels(cats); ax.legend()
 
-    # per-condition table
+    # per-condition table (metabolite names, plain no color)
     ax = fig.add_subplot(gs[1, :])
     ax.axis("off")
-    cols = ["cpd", "A", "B", "gold"]
-    cell = [[c, int(predA[c]), int(predB[c]), int(gold[c])] for c in cpds]
+    cols = ["substrate", "A", "B", "gold"]
+    cell = [[ex_name(mA, c), int(predA[c]), int(predB[c]), int(gold[c])]
+            for c in cpds]
     tab = ax.table(cellText=cell, colLabels=cols, loc="center",
-                   cellLoc="center", colWidths=[0.28, 0.18, 0.18, 0.18])
+                   cellLoc="center", colWidths=[0.32, 0.16, 0.16, 0.16])
     tab.auto_set_font_size(False); tab.set_fontsize(9)
-    for (r, c), cell_obj in tab.get_celld().items():
-        if r == 0:
-            continue
-        v = cell[r - 1][c]
-        if c >= 1:
-            cell_obj.set_facecolor(GREEN if v == 1 else GREY)
 
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=200, facecolor="white")

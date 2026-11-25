@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Compare raw (A) vs curated (B) model analysis results, one figure.
+"""C. glutamicum A vs B analysis comparison — readable edition.
 
-Panels (2x2):
-  top-left  : substrate_screen  A vs B (bar of growth per carbon source)
-  top-right : auxotrophy_dropone A vs B (mu_without, sorted)
-  bottom-left: FVA exchange ranges A vs B (top 12 by A range)
-  bottom-right: knockout essential count + WT growth A vs B
+Four panels:
+  top-left  : substrate growth (metabolite NAMES), A vs B, red = corrected FP
+  top-right : auxotrophy drop-one (AA names), A vs B
+  bottom-left: FVA of the 3 sealed dicarboxylate exchanges (uptake locked in B)
+  bottom-right: knockout essential count + WT growth (delta annotated)
 
 usage (server, ~/gemflow-skill):
   PYTHONPATH=. python scripts/make_compare_figures.py RUN_DIR \
@@ -22,9 +22,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 import cobra
 
-plt.rcParams.update({"font.size": 8, "axes.titlesize": 9})
+plt.rcParams.update({"font.size": 9, "axes.titlesize": 10})
 A_COL, B_COL = "#78909C", "#2B5C8A"
-GREEN, RED, GREY = "#2E7D32", "#C62828", "#ECEFF1"
+RED, GREEN = "#C62828", "#2E7D32"
+FIXED = {"cpd00036": "Succinate", "cpd00106": "Fumarate", "cpd00130": "Malate"}
+
+
+def ex_name(model, cpd):
+    """exchange reaction id -> metabolite name"""
+    for r in model.reactions:
+        if r.id.startswith("EX_") and len(r.metabolites) == 1:
+            m = next(iter(r.metabolites))
+            if m.id.split("_")[0] == cpd:
+                return m.name or cpd
+    return cpd
 
 
 def main():
@@ -44,7 +55,6 @@ def main():
 
     mA = cobra.io.read_sbml_model(a.model_a)
     mB = cobra.io.read_sbml_model(a.model_b)
-    # 与 validate 一致：非 curated 模型需从 genome-medium.csv 载入培养基
     med = Path(a.run_dir) / "genome-medium.csv"
     if med.exists():
         if not Path(a.model_a).name.startswith("model_curated"):
@@ -52,7 +62,7 @@ def main():
         if not Path(a.model_b).name.startswith("model_curated"):
             apply_medium_csv(mB, str(med))
 
-    # substrate panel: use the gold substrate list (same conditions as validate)
+    # substrate panel from gold list
     panel = []
     gpath = Path(a.run_dir) / "gold_substrate.tsv"
     if gpath.exists():
@@ -61,84 +71,92 @@ def main():
             if ln and not ln.startswith(("#", "condition")):
                 c = ln.split()[0]
                 panel.append({"cpd": c, "name": c})
-    if not panel:
-        panel = prof.get("substrates_to_test")
     ssA = substrate_screen(mA, prof, substrates=panel, preserve_medium=True)
     ssB = substrate_screen(mB, prof, substrates=panel, preserve_medium=True)
-    names = [r["name"].replace("D-", "").replace("L-", "") for r in ssA]
+    labels = [ex_name(mA, r["substrate"]).replace("D-", "").replace("L-", "")
+              for r in ssA]
     gA = [r["growth"] for r in ssA]
     gB = [r["growth"] for r in ssB]
 
     # auxotrophy
     axA = auxotrophy_dropone(mA, preserve_medium=True)
     axB = auxotrophy_dropone(mB, preserve_medium=True)
-    nAuxA = sum(1 for r in axA["rows"] if r.get("auxotroph"))
-    nAuxB = sum(1 for r in axB["rows"] if r.get("auxotroph"))
-    arowsA = {r["name"]: r["mu_without"] for r in axA["rows"]}
-    arowsB = {r["name"]: r["mu_without"] for r in axB["rows"]}
-    anames = list(arowsA)
+    anames = [r["name"] for r in axA["rows"]]
+    muA = [r["mu_without"] or 0 for r in axA["rows"]]
+    muB = [r["mu_without"] or 0 for r in axB["rows"]]
 
-    # fva
+    # fva of the 3 fixed exchanges
     fvA = {r["reaction"]: r for r in fva(mA)}
     fvB = {r["reaction"]: r for r in fva(mB)}
-    top = sorted(fvA, key=lambda x: fvA[x]["max"] - fvA[x]["min"], reverse=True)[:12]
+    fex = [f"EX_{c}_e0" for c in FIXED]
 
-    # knockout
     koA = knockout_essential(mA)
     koB = knockout_essential(mB)
 
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9))
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
     fig.patch.set_facecolor("white")
 
-    # substrate
+    # substrate (names + red highlight)
     ax = axes[0][0]
     idx = np.argsort(gA)
-    x = np.arange(len(names))
-    ax.barh(x - 0.2, np.array(gA)[idx], 0.4, color=A_COL, label="A")
-    ax.barh(x + 0.2, np.array(gB)[idx], 0.4, color=B_COL, label="B")
-    ax.set_yticks(x); ax.set_yticklabels([names[i] for i in idx], fontsize=7)
-    ax.set_xlabel("growth (1/h)"); ax.legend()
-    ax.set_title("Substrate screen: A vs B")
+    y = np.arange(len(labels))
+    ax.barh(y - 0.2, np.array(gA)[idx], 0.4, color=A_COL, label="A (gapseq)")
+    ax.barh(y + 0.2, np.array(gB)[idx], 0.4, color=B_COL, label="B (curated)")
+    for i in range(len(labels)):
+        name = labels[idx[i]]
+        if name in FIXED.values():
+            ax.text(np.array(gA)[idx[i]] + 0.02, i - 0.2, "A 错误", color=RED,
+                    va="center", fontsize=7)
+    ax.set_yticks(y)
+    ax.set_yticklabels([labels[i] for i in idx], fontsize=8)
+    ax.set_xlabel("growth (1/h)")
+    ax.legend()
+    ax.set_title("Carbon source utilization")
 
-    # auxotrophy
+    # auxotrophy (AA names)
     ax = axes[0][1]
     x = np.arange(len(anames))
-    ax.plot(x, [arowsA[n] for n in anames], "o-", color=A_COL, label="A", lw=1.2)
-    ax.plot(x, [arowsB[n] for n in anames], "s-", color=B_COL, label="B", lw=1.2)
-    ax.set_xticks(x); ax.set_xticklabels(anames, rotation=90, fontsize=7)
-    ax.set_ylabel("mu_without"); ax.legend()
-    ax.set_title(f"Auxotrophy drop-one (A: {nAuxA}, B: {nAuxB} auxotrophs)")
+    ax.plot(x, muA, "o-", color=A_COL, label="A", lw=1.2)
+    ax.plot(x, muB, "s-", color=B_COL, label="B", lw=1.2)
+    ax.set_xticks(x)
+    ax.set_xticklabels(anames, rotation=90, fontsize=7)
+    ax.set_ylabel("mu_without")
+    ax.legend()
+    ax.set_title("Auxotrophy drop-one (both prototroph = no harm)")
 
-    # fva ranges
+    # fva of sealed exchanges
     ax = axes[1][0]
-    for i, rid in enumerate(reversed(top)):
-        la, ha = fvA[rid]["min"], fvA[rid]["max"]
-        lb, hb = fvB[rid]["min"], fvB[rid]["max"]
-        ax.plot([la, ha], [i - 0.15, i - 0.15], color=A_COL, lw=2)
-        ax.plot([lb, hb], [i + 0.15, i + 0.15], color=B_COL, lw=2)
-    ax.set_yticks(range(len(top)))
-    ax.set_yticklabels([r for r in reversed(top)], fontsize=6)
+    y = np.arange(len(fex))
+    for i, rid in enumerate(fex):
+        la, ha = fvA.get(rid, {}).get("min", 0), fvA.get(rid, {}).get("max", 0)
+        lb, hb = fvB.get(rid, {}).get("min", 0), fvB.get(rid, {}).get("max", 0)
+        ax.plot([la, ha], [i - 0.15, i - 0.15], color=A_COL, lw=3, label="A" if i == 0 else "")
+        ax.plot([lb, hb], [i + 0.15, i + 0.15], color=B_COL, lw=3, label="B" if i == 0 else "")
+    ax.set_yticks(y)
+    ax.set_yticklabels([FIXED[c] for c in FIXED], fontsize=9)
     ax.axvline(0, color="black", lw=0.5)
-    ax.set_xlabel("flux range"); ax.set_title("FVA (exchanges): top 12")
+    ax.set_xlabel("exchange flux range (uptake < 0)")
+    ax.legend()
+    ax.set_title("FVA of sealed dicarboxylate exchanges")
 
     # knockout
     ax = axes[1][1]
-    ax.bar(["A", "B"], [koA["n_essential"], koB["n_essential"]],
-           color=[A_COL, B_COL])
+    bars = ax.bar(["A", "B"], [koA["n_essential"], koB["n_essential"]],
+                  color=[A_COL, B_COL], width=0.5)
+    dlt = koB["n_essential"] - koA["n_essential"]
     for i, v in enumerate([koA["n_essential"], koB["n_essential"]]):
-        ax.text(i, v + 1, str(v), ha="center", fontsize=10)
-    ax.set_title(f"Knockout essential genes "
+        ax.text(i, v + 1, str(v), ha="center", fontsize=11)
+    ax.text(1.0, koB["n_essential"] / 2, f"{dlt:+d}", ha="center",
+            va="center", fontsize=12, color=RED)
+    ax.set_title(f"Knockout essential genes  "
                  f"(WT growth A={koA['growth_rate_wt']:.3f}, B={koB['growth_rate_wt']:.3f})")
     ax.set_ylabel("n essential")
+    ax.set_ylim(0, max(koA["n_essential"], koB["n_essential"]) * 1.2)
 
     fig.tight_layout()
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=200, facecolor="white")
     print("saved", a.out)
-    print("substrate growA/growB:", sum(1 for v in gA if v > 0), "/",
-          sum(1 for v in gB if v > 0))
-    print("auxotroph A/B:", nAuxA, "/", nAuxB)
-    print("essential A/B:", koA["n_essential"], "/", koB["n_essential"])
 
 
 if __name__ == "__main__":
