@@ -38,14 +38,31 @@ def main():
 
     from gemflow.core.analysis import (substrate_screen, auxotrophy_dropone,
                                        fva, knockout_essential)
+    from gemflow.core.medium import apply_medium_csv
     from gemflow.profiles import load_profile
     prof = load_profile(a.profile)
 
     mA = cobra.io.read_sbml_model(a.model_a)
     mB = cobra.io.read_sbml_model(a.model_b)
+    # 与 validate 一致：非 curated 模型需从 genome-medium.csv 载入培养基
+    med = Path(a.run_dir) / "genome-medium.csv"
+    if med.exists():
+        if not Path(a.model_a).name.startswith("model_curated"):
+            apply_medium_csv(mA, str(med))
+        if not Path(a.model_b).name.startswith("model_curated"):
+            apply_medium_csv(mB, str(med))
 
-    # substrate
-    panel = prof.get("substrates_to_test")
+    # substrate panel: use the gold substrate list (same conditions as validate)
+    panel = []
+    gpath = Path(a.run_dir) / "gold_substrate.tsv"
+    if gpath.exists():
+        for ln in gpath.read_text(encoding="utf-8").splitlines():
+            ln = ln.strip()
+            if ln and not ln.startswith(("#", "condition")):
+                c = ln.split()[0]
+                panel.append({"cpd": c, "name": c})
+    if not panel:
+        panel = prof.get("substrates_to_test")
     ssA = substrate_screen(mA, prof, substrates=panel, preserve_medium=True)
     ssB = substrate_screen(mB, prof, substrates=panel, preserve_medium=True)
     names = [r["name"].replace("D-", "").replace("L-", "") for r in ssA]
@@ -55,6 +72,8 @@ def main():
     # auxotrophy
     axA = auxotrophy_dropone(mA, preserve_medium=True)
     axB = auxotrophy_dropone(mB, preserve_medium=True)
+    nAuxA = sum(1 for r in axA["rows"] if r.get("auxotroph"))
+    nAuxB = sum(1 for r in axB["rows"] if r.get("auxotroph"))
     arowsA = {r["name"]: r["mu_without"] for r in axA["rows"]}
     arowsB = {r["name"]: r["mu_without"] for r in axB["rows"]}
     anames = list(arowsA)
@@ -88,8 +107,7 @@ def main():
     ax.plot(x, [arowsB[n] for n in anames], "s-", color=B_COL, label="B", lw=1.2)
     ax.set_xticks(x); ax.set_xticklabels(anames, rotation=90, fontsize=7)
     ax.set_ylabel("mu_without"); ax.legend()
-    ax.set_title(f"Auxotrophy drop-one (A: {axA['n_auxotrophic']}, "
-                 f"B: {axB['n_auxotrophic']} auxotrophs)")
+    ax.set_title(f"Auxotrophy drop-one (A: {nAuxA}, B: {nAuxB} auxotrophs)")
 
     # fva ranges
     ax = axes[1][0]
@@ -119,7 +137,7 @@ def main():
     print("saved", a.out)
     print("substrate growA/growB:", sum(1 for v in gA if v > 0), "/",
           sum(1 for v in gB if v > 0))
-    print("auxotroph A/B:", axA["n_auxotrophic"], "/", axB["n_auxotrophic"])
+    print("auxotroph A/B:", nAuxA, "/", nAuxB)
     print("essential A/B:", koA["n_essential"], "/", koB["n_essential"])
 
 
