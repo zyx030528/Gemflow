@@ -735,6 +735,25 @@ def apply_facts(run_id: str, strict: bool = True,
         target = str(f.get("target") or "").strip()
         statement = f.get("statement")
 
+        # --- 证据分级 Tier S/A/B/C ---
+        # S: ≥2 个独立 PMID 支撑同一 (表型,目标,方向) + 条件含"唯一碳源/限定培养基"
+        # A: 单来源但条件合格
+        # B: 条件不完整（无"唯一碳源/限定培养基"字样）→ 只进待审清单，不改模型
+        # C: 未验证/假说/非野生型/冲突 → 不入模型
+        cond_hints = re.search(
+            r"sole (carbon|energy)|minimal|defined medium|chemically defined",
+            cond, re.I) is not None
+        srcs = {x.get("pmid") for x in out.get("facts") or []
+                if x.get("pmid") and x.get("citation_status") == "ok"
+                and x.get("phenotype") == f.get("phenotype")
+                and str(x.get("target") or "").strip() == target
+                and x.get("statement") == statement}
+        if not cond_hints:
+            tier = "B"
+            skip(f, "tier_B_review_only")
+            continue
+        tier = "S" if len(srcs) >= 2 else "A"
+
         if pheno == "auxotrophy":
             if statement not in ("auxotroph", "prototroph"):
                 skip(f, "bad_statement")
@@ -781,7 +800,7 @@ def apply_facts(run_id: str, strict: bool = True,
                 conflicts.add((pheno, key))
             table[key] = expected
             applied.append({**f, "condition": key, "expected": expected,
-                            "dataset_kind": pheno})
+                            "dataset_kind": pheno, "tier": tier})
 
     for pheno, key in conflicts:
         datasets[pheno].pop(key, None)
@@ -809,9 +828,26 @@ def apply_facts(run_id: str, strict: bool = True,
         reason_counts[s["skip_reason"]] = reason_counts.get(s["skip_reason"], 0) + 1
     per_kind = {k: sum(1 for a in applied if a.get("dataset_kind") == k)
                 for k in wanted}
+    tier_counts = {"S": 0, "A": 0, "B": 0, "C": 0}
+    for a in applied:
+        tier_counts[a.get("tier", "A")] = tier_counts.get(a.get("tier", "A"), 0) + 1
+    tier_b = [s for s in skipped if s.get("skip_reason") == "tier_B_review_only"]
+    tier_counts["B"] = len(tier_b)
+    tier_counts["C"] = len(skipped) - len(tier_b)
+    review_path = d / "review_list.tsv"
+    with review_path.open("w", encoding="utf-8") as fh:
+        fh.write("phenotype\ttarget\tstatement\tpmid\tcondition\ttier\n")
+        for s in tier_b:
+            fh.write("\t".join([str(s.get(k, "")) for k in
+                                ("phenotype", "target", "statement", "pmid",
+                                 "condition")]) + "\tB\n")
+    (d / "facts_by_tier.json").write_text(json.dumps(
+        {"tier_counts": tier_counts, "review_list": str(review_path)},
+        ensure_ascii=False, indent=2), encoding="utf-8")
     result = {
         "run_id": run_id, "n_applied": len(applied),
-        "applied_by_kind": per_kind,
+        "applied_by_kind": per_kind, "tier_counts": tier_counts,
+        "review_list": str(review_path),
         "n_skipped": len(skipped), "skipped_by_reason": reason_counts,
         "unmapped_targets": sorted({str(s.get("target") or "")
                                     for s in skipped
