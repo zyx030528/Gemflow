@@ -15,33 +15,42 @@ Platform: **Linux only** (tested on Ubuntu 20.04/22.04).
 
 ## Installation
 
-### 1. Clone
+### 一键安装（推荐）
 
 ```bash
 git clone https://github.com/zyx030528/Gemflow.git gemflow
 cd gemflow
+bash setup.sh              # 建环境 + 装 gapseq + 装 gemflow + 注释工具 + 数据 + 健康检查
 ```
 
-### 2. Create the two conda environments
+`setup.sh` 会自动：创建两个 conda 环境 → 装 gapseq → 装 gemflow 包 →
+（可选）装 eggNOG/InterPro → （可选）准备外部数据 → 健康检查。
+每一步幂等，可重复运行。跳过可选步骤：`bash setup.sh --skip-annotate --skip-data`。
+
+### 手动分步安装（需要精确控制时用）
 
 ```bash
+git clone https://github.com/zyx030528/Gemflow.git gemflow
+cd gemflow
+
+# 1. 两个 conda 环境
 conda env create -f environment.yml             # main: Python 3.11 + cobra
 conda env create -f environment_refinegems.yml  # refineGEMs 2.0 + MCC (numpy>=2.0)
-```
 
-Two environments are required because refineGEMs 2.0 needs `numpy>=2.0` /
-`pandas>=2.2`, while optional tools pin `numpy==1.21` / `pandas==1.3`. gemflow calls
-the second environment internally with
-`conda run -n refinegems python scripts/refinegems_bridge.py ...`; the user only ever
-runs one `gemflow` command.
-
-### 3. Install gapseq
-
-```bash
+# 2. gapseq
 bash scripts/install_gapseq.sh
+
+# 3. gemflow 包
+conda activate gemflow
+pip install -e . --no-deps
 ```
 
-### 4. Prepare external data (kept outside the repository)
+两个环境是必须的：refineGEMs 2.0 需要 `numpy>=2.0`/`pandas>=2.2`，而其他可选工具
+钉死 `numpy==1.21`/`pandas==1.3`。gemflow 内部通过
+`conda run -n refinegems python scripts/refinegems_bridge.py ...` 调用第二环境，
+用户只跑一个 `gemflow` 命令。
+
+### 外部数据（放在仓库外）
 
 ```text
 ~/gemflow-data/
@@ -56,12 +65,8 @@ export GEMFLOW_RUNS=/path/to/runs
 export GEMFLOW_DATA=~/gemflow-data
 ```
 
-### 5. Install the package
-
-```bash
-conda activate gemflow
-pip install -e . --no-deps
-```
+Foldseek 数据库下载（国内网络有专门的降级脚本）：
+`bash scripts/download_foldseek_db.sh swissprot`
 
 ---
 

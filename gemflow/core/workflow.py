@@ -1431,8 +1431,11 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
     }
     if stop == "find":
         out["status"] = "find_done"
-        out["next_step"] = ("gemflow revise %s [--rxns ...|--rxn-file ...] "
-                            "[--apply 0|1]" % rid)
+        out["tables_generated"] = tables
+        out["next_step"] = (
+            f"要修改注释 → gemflow revise {rid} --apply 1  |  "
+            f"不修改、直接建模 → gemflow build {rid}"
+        )
         return out
 
     target = {"draft": "draft", "medium": "medium", "fill": "fill"}[stop]
