@@ -1,15 +1,23 @@
+# gemflow 主环境（版本锁定，对标 AlphaGEM 的精确 pin）
+# 依赖来源：gemflow 代码实际 import 的第三方库（cobra/numpy/pandas/pyyaml/matplotlib
+#           + 可选 mcp/memote/micom + 测试 pytest）。
+# 重工具不进这里：gapseq 在自己环境、refineGEMs/MCC 在 environment_refinegems.yml、
+# Foldseek 单独装（见 setup.sh）。
 name: gemflow
 channels:
   - conda-forge
   - bioconda
 dependencies:
   - python=3.11
-  - cobra>=0.29
-  - numpy
-  - pandas
-  - pyyaml
-  - matplotlib
-  - pytest
+  - cobra=0.29.1
+  - numpy=1.26.4
+  - pandas=2.2.3
+  - scipy=1.14.1
+  - pyyaml=6.0.2
+  - matplotlib=3.9.2
+  - pytest=8.3.4
   - pip
   - pip:
       - mcp>=2.0
+      - memote>=0.16
+      - micom>=0.33
