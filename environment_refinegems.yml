@@ -1,13 +1,11 @@
-# refineGEMs / MCC 隔离环境（对标 AlphaGEM 的"第二个 conda 环境"）
-# 原因：refineGEMs 2.0 要求 numpy>=2.0 / pandas>=2.2，
-#      与主环境 gemflow 的 numpy==1.26.4 / pandas==2.2.3 冲突（numpy 大版本不同），
-#      所以必须隔离。gemflow 通过
-#      `conda run -n refinegems python scripts/refinegems_bridge.py` 内部调用，
-#      用户只跑一个 gemflow 命令。
+# Isolated environment for refineGEMs 2.0 + MCC.
+# refineGEMs 2.0 needs numpy>=2.0, which conflicts with the main env's
+# numpy==1.26.4, so they must be separate. gemflow calls this env internally via
+# `conda run -n refinegems python scripts/refinegems_bridge.py`.
 #
-# 包名查证（draeger-lab/refinegems README + Finnem/MassChargeCuration README）：
-#   refineGEMs            -> pip install refineGEMs（PyPI，有 CLI `refinegems`）
-#   MCC/MassChargeCuration -> 无 CLI，纯 Python 模块，从 GitHub 装，import 名 MCC
+# Package names (verified from draeger-lab/refinegems + Finnem/MassChargeCuration):
+#   refineGEMs         -> pip install refineGEMs (PyPI, has `refinegems` CLI)
+#   MassChargeCuration -> no CLI, Python module only; install from GitHub, import as MCC
 name: refinegems
 channels:
   - conda-forge
