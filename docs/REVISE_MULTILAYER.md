@@ -12,15 +12,16 @@
 
 ---
 
-## 1. 四层总览
+## 1. 四层总览（+ ⓪ 前置质控）
 
 | 层 | 证据 | 工具 | 修的错 | 规则 | 数据现状 |
 |---|---|---|---|---|---|
+| **⓪ 前置质控** | **能量环 / 重复 ID** | **loopless FBA + dedupe** | **虚假能量来源、ID 冲突** | **R12** | **新增（Phase 0）** |
 | ①a 序列同源 | 直系同源/结构域 | eggNOG、InterPro、KOfam | 序列搜不到 | R5 / R6 | 已有 |
-| ①b 结构同源 | 三维结构相似 | AlphaFold(DB) + Foldseek | 远端同源酶 | R5（source=struct） | SC1 有；SMX 待定 |
-| ①c 数据库交叉 | 注释 ID | ModelPolisher / BiGG / MetaNetX | 注释缺失 | 注释补齐（不升/降反应） | 新增 |
-| ② 化学 | 质量/电荷守恒 | MCC | 反应式配不平 | R9 | 新增 |
-| ③ 表达 | 转录组/蛋白组 | 自有表达数据 | 有基因没表达 | R6（source=expr） | SC1 有（正刊 Supp T5/6）；SMX 待定 |
+| ①b 结构同源 | 三维结构相似 | AlphaFold(DB) + Foldseek | 远端同源酶 | R5（source=struct） | **后置 Phase F** |
+| ①c 数据库交叉 | 注释 ID | MetaNetX（主）/ BiGG / ModelPolisher | 注释缺失 | 注释补齐（不升/降反应） | 表已下载 |
+| ② 化学 | 质量/电荷守恒 | 自实现 + MetaNetX balanced（+ MCC 复核） | 反应式配不平 | R9 | reac_prop 已下载 |
+| ③ 表达 | 转录组/蛋白组 | 自有表达数据 | 有基因没表达 | R6 / R10 | 待用户提供 TPM |
 | ④ 表型 | 文献 + 实验金标准 | Europe PMC + Tier S/A/B/C + validate | 预测与实验不符 | R1–R7、R11 | 已有，Tier 已实现 |
 
 ---
@@ -91,15 +92,25 @@ cpd00001	MNXM3	metanetx	-
 
 ---
 
-## 4. 规则定义（接 R1–R7）
+## 4. 规则定义（接 R1–R7，新增 R9/R10/R12）
 
 | 规则 | 触发 | 动作 | 证据 | tier 要求 |
 |---|---|---|---|---|
 | R5 | 表行低分且注释/结构支持 | status→good_blast | seq（①a）或 struct（①b） | S/A |
 | R6 | 表行高分但无注释；或有基因但表达≈0 | status→bad_blast | seq 缺失 / expr（③） | S/A |
-| R9 | 反应式质量/电荷不守恒 | 修正或标记 | MCC | 无（硬性前置） |
+| R9 | 反应式质量/电荷不守恒 | 修正或标记 | MCC / 元素守恒自检 + MetaNetX balanced | 无（硬性前置） |
 | R10 | 表达证据明确为 0 | 对应反应降级 | expr | S/A |
 | R11 | 表型事实（Tier S/A）与模型冲突 | seal/补反应/改 bounds | 文献+金标准 | S（自动）/A（标记抽检） |
+| **R12** | **能量生成环（EGC）**：无外部碳/电子供体时仍净产 ATP/NADH | 标记 + 建议 seal（loopless 复核） | loopless FBA / FVA 循环 | 无（硬性前置） |
+
+R12 判定方法（Phase 0 实现）：
+
+```text
+1. 关闭全部含碳交换（保留 CO2/O2/heme），固定生长=0
+2. 对每个 ATP/NADH 相关反应跑 FVA，看是否存在"自循环"正通量
+3. 用 loopless_solution 复核：loopless 下通量归零 → 确认是环
+4. 输出 egc_report.tsv（reaction, cycle_members, flux, verdict）
+```
 
 所有动作写 `curation_log.md`，字段：
 
@@ -164,17 +175,54 @@ runs/<id>/
 
 ---
 
-## 8. 实施顺序
+## 8. 实施顺序（v3：结构层后置）
+
+> 决策（2026-12）：结构同源（①b）成本最高、收益最不确定、阈值最无依据，
+> **后置到 Phase F**。先把"确定能落地、能立刻堵坑"的层全部做完。
 
 ```text
-Phase 1（已完成）  文献 Tier S/A/B/C —— gemflow_research.py
-Phase 2            四层证据 schema + --layers 解析 + R9/R10 应用逻辑
-                   （gemflow_revise.py / gemflow_workflow.py）
-Phase 3            prepare-struct / prepare-chem / prepare-expr 子命令
-Phase 4            --ablate 逐层消融
-Phase 5            KOfam + Foldseek + MCC 打包（安装脚本 + 文档）
-Phase 6            在 SC1（全层）和 SMX 五株（seq+chem+pheno）各跑一遍，
-                   产出 revise_report.md + ablation_by_layer.tsv
+Phase 0（前置质控，最高优先）
+  core/egc.py     能量生成环检查（R12）
+  core/dedupe.py  重复反应/代谢物清理
+  —— 无需新数据，直接解决已经踩到的真实 bug
+
+Phase 1（已完成）
+  文献 Tier S/A/B/C —— gemflow_research.py
+
+Phase 2（化学层，R9）
+  core/chem.py：自实现元素/电荷守恒检查
+  + MetaNetX reac_prop 的 balanced 列交叉验证
+  + 可选调用 MCC 做二次确认
+
+Phase 3（数据库交叉 ①c，只改注释、零风险）
+  prepare-annot-id：MetaNetX chem_xref/reac_xref + gapseq dblinks
+  → 给每个 cpd/rxn 补 Bigg/KEGG/MetaNetX/ChEBI 注释
+
+Phase 4（表达层 ③，R10）
+  prepare-expr：--tpm 表 → expr_evidence.tsv
+  阈值敏感性 {0.5, 1, 5, 10}
+
+Phase 5（框架整合）
+  --layers 解析 + R9/R10/R12 应用逻辑
+  --ablate 逐层消融（先 C. glutamicum 13 条 gold，再 E. coli 金标准）
+
+Phase 6（文档与打包）
+  安装脚本、使用指南、报告模板
+
+Phase F（后置）
+  结构同源 ①b：ESMFold/AlphaFold + Foldseek
+  tm_score 阈值校准 + 增益消融
+```
+
+依赖关系：
+
+```text
+Phase 0  独立（无新数据）
+Phase 2  依赖 MetaNetX reac_prop / chem_prop
+Phase 3  依赖 MetaNetX chem_xref / reac_xref
+Phase 4  依赖用户提供的 TPM 表
+Phase 5  依赖 Phase 0–4 全部就位
+Phase F  依赖 GPU/API + Foldseek 库 + 金标准
 ```
 
 ---

@@ -144,6 +144,51 @@ Examples:
     s.add_argument("run_id")
     s.set_defaults(func=lambda a: _json(gc.diagnose(a.run_id)))
 
+    s = sub.add_parser("egc", help="R12 detect energy-generating cycles")
+    s.add_argument("run_id")
+    s.add_argument("--model", default="", help="optional model XML override")
+    s.add_argument("--apply", action="store_true")
+    s.set_defaults(func=lambda a: _json(
+        __import__("gemflow_egc").egc(a.run_id, a.model, a.apply)))
+
+    s = sub.add_parser("dedupe", help="detect/remove duplicate reactions (R13)")
+    s.add_argument("run_id")
+    s.add_argument("--model", default="")
+    s.add_argument("--apply", action="store_true")
+    s.set_defaults(func=lambda a: _json(
+        __import__("gemflow_dedupe").dedupe(a.run_id, a.model, a.apply)))
+
+    s = sub.add_parser("orphan", help="detect orphan/dead-end metabolites (refineGEMs)")
+    s.add_argument("run_id")
+    s.add_argument("--model", default="")
+    s.set_defaults(func=lambda a: _json(
+        __import__("gemflow_orphan").orphan(a.run_id, a.model)))
+
+    s = sub.add_parser("prepare-chem", help="mass/charge balance via MCC (R9)")
+    s.add_argument("run_id")
+    s.add_argument("--model", default="")
+    s.set_defaults(func=lambda a: _json(
+        __import__("gemflow_prepare_chem").prepare_chem(a.run_id, a.model)))
+
+    s = sub.add_parser("prepare-annot-id",
+                       help="map ModelSEED IDs to BiGG/KEGG/MetaNetX/ChEBI (R15)")
+    s.add_argument("run_id")
+    s.add_argument("--model", default="")
+    s.add_argument("--apply", action="store_true")
+    s.add_argument("--xref-dir", default="", help="default ~/gemflow-data/metanetx")
+    s.set_defaults(func=lambda a: _json(
+        __import__("gemflow_prepare_annotid").prepare_annot_id(
+            a.run_id, a.model, a.apply, a.xref_dir)))
+
+    s = sub.add_parser("prepare-struct",
+                       help="ESMFold structure-rescue candidates (Phase 1)")
+    s.add_argument("run_id")
+    s.add_argument("--max-genes", type=int, default=100)
+    s.add_argument("--max-len", type=int, default=400)
+    s.set_defaults(func=lambda a: _json(
+        __import__("gemflow_prepare_struct").prepare_struct(
+            a.run_id, a.max_genes, a.max_len)))
+
     s = sub.add_parser("pre-draft", help="compare table vs annotations before draft")
     s.add_argument("run_id")
     s.add_argument("--apply", action="store_true",

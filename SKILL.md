@@ -1,6 +1,6 @@
 ---
 name: gemflow-pipeline
-description: Server-deployable genome-scale metabolic model workflow. Genome -> gapseq staged build -> pre-draft annotation -> evidence-driven R1-R7 correction -> Cobra analysis -> 2+ species community simulation. Use when the user asks to build, curate, validate or compare a GEM, or to predict a microbial community from genomes.
+description: Server-deployable genome-scale metabolic model workflow. Genome -> gapseq staged build -> pre-draft annotation -> evidence-driven R1-R7 correction -> v2 QC/chemistry/annotation layers (refineGEMs/MCC/MetaNetX) -> Cobra analysis -> gold-standard benchmark (KEIO/EcoCyc/Biolog vs iML1515) -> 2+ species community simulation. Use when the user asks to build, curate, validate, benchmark or compare a GEM, or to predict a microbial community from genomes.
 ---
 
 # gemflow-pipeline
@@ -22,9 +22,15 @@ agent) supply literature/annotation judgement and ask the user for parameters.
 Assume the server has:
 
 ```bash
-conda activate gemflow          # Python + cobra
+conda activate gemflow          # Python + cobra（主环境）
 conda activate gapseq2          # gapseq CLI (the runner tries gapseq2/gapseq)
+conda activate refinegems       # refineGEMs 2.0 + MCC（v2 质控/化学层专用）
 ```
+
+环境隔离原因：refineGEMs 2.0 要求 numpy>=2.0/pandas>=2.2，而 Troppo→cobamp
+钉死 numpy==1.21/pandas==1.3，两者不能共存。gemflow 通过
+`conda run -n refinegems python scripts/refinegems_bridge.py <cmd> <model> <outdir>`
+在内部调用，用户只跑一个 `gemflow` 命令（类似 nf-core/Snakemake 的多环境模式）。
 
 Set once:
 
@@ -177,6 +183,11 @@ gemflow diagnose RUN_ID
 | R5 | promote a table row | `table-rule --action promote_table_row --match '{"rxn":"..."}' --bitscore 250 --confidence high` |
 | R6 | demote a table row | `table-rule --action demote_table_row --match '{"ec":"..."}'` |
 | R7 | add a missing reaction | `add-reaction --row '{"rxn":"...","ec":"...","name":"..."}'` |
+| R9 | mass/charge imbalance | `prepare-chem`（检测+标记；MCC 完整 SMT 求解对全模型过慢，默认只检测） |
+| R12 | energy-generating cycle | `egc`（cobra loopless；refineGEMs EGC 不支持 ModelSEED） |
+| R13 | duplicate reaction/metabolite | `dedupe --apply`（refineGEMs resolve_duplicates） |
+| R14 | orphan/dead-end metabolite | `orphan`（refineGEMs get_orphans_deadends_disconnected，报告→手动 curate） |
+| R15 | missing cross-DB annotation | `prepare-annot-id --apply`（MetaNetX→BiGG/KEGG/ChEBI 写入 annotation） |
 
 R5/R6 edit `*-all-Reactions.tbl` `status` and `bitscore`, back up the table, log
 to `curation_log.md`, and reset the run to draft. Always `gemflow start RUN_ID`
@@ -254,6 +265,74 @@ C 行给 fix_targets（R2/R7 或 R3）供 `review` + `curate` 消费。
 金标准必须来自实验数据（KEIO/EcoCyc/Biolog/iMR539），
 不能用 LLM 生成——见 docs/GOLD_STANDARDS.md。
 
+## 5d. v2 质控·化学·注释层（调已发表工具，只写薄胶水）
+
+Build 之后、analyze 之前，四个诊断层。全部通过 `conda run -n refinegems`
+调用 `scripts/refinegems_bridge.py <cmd> <model> <outdir>`；gemflow 侧只写
+evidence TSV + curation_log，不自己写检测算法。
+
+```bash
+gemflow egc RUN_ID                 # R12 能量环（cobra loopless，Schellenberger 2011）
+gemflow dedupe RUN_ID [--apply]    # R13 重复反应/代谢物（refineGEMs）
+gemflow orphan RUN_ID              # R14 孤儿/死端代谢物（refineGEMs）
+gemflow prepare-chem RUN_ID        # R9 质量/电荷配平检测（MCC）
+gemflow prepare-annot-id RUN_ID [--apply]   # R15 数据库交叉（MetaNetX）
+gemflow prepare-struct RUN_ID [--max-genes N]  # 结构救援候选 Phase 1（ESMFold 折叠+pLDDT）
+```
+
+- `prepare-chem` 用 `get_mass_charge_unbalanced`（秒级）；MCC 的
+  `MassChargeCuration(run_optimization=True)` 是 z3/SMT 求解，全基因组模型
+  会卡死——按 R9 默认只"检测+标记"，自动修配平需局部子集或超时。
+- refineGEMs 的 `refine egcs` 对 ModelSEED 命名空间返回空（不支持），
+  能量环用 cobra loopless 兜底。
+- `prepare-annot-id` 读 `~/gemflow-data/metanetx/chem_xref.tsv`（344 万行）
+  /`reac_xref.tsv`，把 ModelSEED cpd/rxn → BiGG/KEGG/MetaNetX/ChEBI 写入
+  SBML `<annotation>`（只改注释，不动反应存在性/bounds，零风险）。首次跑
+  建双向索引（1-2 分钟，缓存 xref_index.pkl）。前缀是 `seed.compound:`/
+  `seed.reaction:`（`seedM:`/`seedR:` 是过时标识，避开）。
+- `prepare-struct` 只折叠"暗基因"（gapseq 表 status∈{bad_blast,no_blast} 的
+  基因），ESMFold API 折叠 ≤400 aa，输出 struct_evidence.tsv（gene/length/
+  pLDDT）。Phase 2（Foldseek 打 PDB100 判 tm_score）需要先下结构库。
+
+## 5e. 金标准 benchmark（E. coli 四标准 × 三方对比）
+
+三方：gemflow-A（裸 gapseq）vs gemflow-B（证据仲裁）vs iML1515（人工精修）。
+脚本在 `scripts/`，金标准在 `~/gemflow-data/`。
+
+```bash
+# 表型三标准（底物 12 碳源 / 营养缺陷 20 氨基酸 / 生长率 μ）
+python scripts/benchmark_ecoli.py \
+  --gemflow model_B.xml --gemflow-a model_A.xml --iml1515 iML1515.xml \
+  --gold-aux gold_auxotrophy.tsv --gold-sub gold_substrate.tsv \
+  --xref-dir ~/gemflow-data/metanetx --out benchmark/
+
+# 基因必需性（KEIO：E=必需 315，N=非必需 3612，u=弃用）
+python scripts/benchmark_essentiality.py \
+  --gemflow model_B.xml --gemflow-a model_A.xml --iml1515 iML1515.xml \
+  --proteins proteins.faa --gff ecoli_MG1655.gff \
+  --gold-essential gold_essential.tsv --gold-nonessential gold_nonessential.tsv \
+  --out benchmark/
+
+# 出图（雷达图 + 柱状图）
+python scripts/make_ecoli_benchmark_figure.py --benchmark-dir benchmark/
+```
+
+要点（踩过的坑）：
+
+- **培养基**：只关"含碳"交换、保留模型自带无机物（Co/Ni/Se 等手写清单永远
+  列不全）；base ID 用 `rsplit("_",1)[0]`（BiGG 双下划线 `glc__D` 会被
+  `split("_")[0]` 切坏）。
+- **ID 映射**：gemflow 基因 ID = ORF（proteins.faa 头
+  `>NC_000913.3_2 # start # end # strand`），SBML 里 `.`→`_`
+  （`NC_000913_3_2`）；b-number 靠坐标重叠（ORF 坐标 vs GFF `gene-b0002`）。
+- **single_gene_deletion**：返回的 `ids` 列是 **set**（`{'b2660'}`），
+  用 `next(iter(ids))` 取，否则拿到的是整数行号。
+- 已知结果（2026-12）：底物 0.833/0.917，营养缺陷双满分，生长率 0.97/0.88，
+  必需性 sens 0.19/0.74。必需性短板 = gapseq 补洞反应不挂基因；
+  提升方向 = 酶约束（ECMpy/GECKO，见 docs/REVISE_MULTILAYER.md 的 Phase E）。
+- KEIO 在 LB 富营养测、模型在葡萄糖最小培养基敲，条件必需基因会成假阴性，
+  是 benchmark 口径偏差，报告时要说明。
+
 ## 6. Community (2+ species)
 
 Use a consortium config; tags are arbitrary and all biology stays in YAML:
@@ -326,6 +405,11 @@ a weakness: it prevents overclaiming.
 | `emapper.py` DB missing | `download_eggnog_data.py -y --data_dir "$GEMFLOW_DATA/eggnog"` |
 | table edit breaks draft | restore `*.bak_*`, re-run draft, log the rollback |
 | no annotation hits | report `no_annotation_hit`; do not invent evidence |
+| refineGEMs/MCC import error | `conda activate refinegems`；不要装进 gemflow 主环境（numpy/pandas 版本冲突） |
+| MCC SMT 求解卡死 | 只用 `prepare-chem` 检测；自动修配平需超时或只解子集 |
+| refineGEMs `refine egcs` 空结果 | ModelSEED 不支持，改用 `gemflow egc`（loopless） |
+| prepare-annot-id 找不到模块 | `source ~/.gemflow_env`（PYTHONPATH）或 `pip install -e . --no-deps` |
+| MetaNetX 下载中断 | `aria2c -x 16 -s 16 -c <url>` 断点续传；chem_xref 约 648M/344 万行 |
 
 ## 9. Deliverables
 
@@ -333,12 +417,14 @@ After a completed run:
 
 ```text
 $GEMFLOW_RUNS/RUN_ID/
-  model.xml / model_curated_*.xml
+  model.xml / model_curated_*.xml / model_A.xml / model_B.xml / model_annotated.xml
   analysis/summary.json + TSVs
   annotations.tsv
   curation_log.md
   literature_facts.json
   report.md
+  evidence/          # v2 层输出：egc/dedupe/orphan/chem/annot/struct_evidence.tsv
+  benchmark/         # 金标准：benchmark.json + essentiality.json + radar/bars.png
 ```
 
 Always give the user the model path, report path, and the key numbers

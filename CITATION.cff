@@ -8,13 +8,14 @@ version: 0.2.0
 date-released: 2026-11-23
 license: MIT
 authors:
-  - family-names: Zhangyuxiang
-    given-names: ""
+  - family-names: Zhang
+    given-names: Yuxiang
+    affiliation: "Shenzhen University"
     orcid: ""
 keywords:
   - genome-scale metabolic model
   - gapseq
   - metabolic reconstruction
-  - MCP
+  - evidence-driven curation
   - community modeling
-repository-code: "https://github.com/your-org/gemflow-skill"
+repository-code: "https://github.com/<your-org>/gemflow"

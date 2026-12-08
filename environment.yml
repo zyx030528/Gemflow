@@ -8,6 +8,7 @@ dependencies:
   - numpy
   - pandas
   - pyyaml
+  - matplotlib
   - pytest
   - pip
   - pip:

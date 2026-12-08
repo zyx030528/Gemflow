@@ -55,6 +55,16 @@ RULES = {
         "evidence": "no KO/EC/domain hit, or literature says the trait is absent",
         "actions": ["demote_table_row"],
     },
+    "R12_energy_generating_cycle": {
+        "trigger": "model produces ATP/NADH while every exchange is closed (zero net env. flux)",
+        "evidence": "loopless FBA (Fritzemeier 2017)",
+        "actions": ["detect_egc", "seal_reaction"],
+    },
+    "R13_duplicate_removal": {
+        "trigger": "reactions with identical stoichiometry + same/empty GPR",
+        "evidence": "refineGEMs duplicate detection",
+        "actions": ["dedupe"],
+    },
 }
 
 ANNOTATION_COLUMNS = [

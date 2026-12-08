@@ -374,17 +374,28 @@ def _runner_script(cfg: dict) -> str:
 
     return f"""#!/usr/bin/env bash
 set -uo pipefail
-for CF in \\
-  "$(command -v conda >/dev/null 2>&1 && conda info --base 2>/dev/null)/etc/profile.d/conda.sh" \\
-  "$HOME/miniconda3/etc/profile.d/conda.sh" \\
-  "$HOME/miniforge3/etc/profile.d/conda.sh" \\
-  "$HOME/anaconda3/etc/profile.d/conda.sh"; do
-  if [ -n "$CF" ] && [ -f "$CF" ]; then
-    source "$CF"
-    if conda activate gapseq2 2>/dev/null; then break; fi
-    if conda activate gapseq 2>/dev/null; then break; fi
-  fi
+# 并发安全：先直接把 gapseq 环境的 bin 加进 PATH，避免多个 run 同时
+# `conda activate` 抢 conda 锁导致 "cannot activate gapseq env"
+for GD in \\
+  "$HOME/miniconda3/envs/gapseq2/bin" \\
+  "$HOME/miniforge3/envs/gapseq2/bin" \\
+  "$HOME/miniconda3/envs/gapseq/bin" \\
+  "$HOME/miniforge3/envs/gapseq/bin"; do
+  if [ -x "$GD/gapseq" ]; then export PATH="$GD:$PATH"; break; fi
 done
+if ! command -v gapseq >/dev/null 2>&1; then
+  for CF in \\
+    "$(command -v conda >/dev/null 2>&1 && conda info --base 2>/dev/null)/etc/profile.d/conda.sh" \\
+    "$HOME/miniconda3/etc/profile.d/conda.sh" \\
+    "$HOME/miniforge3/etc/profile.d/conda.sh" \\
+    "$HOME/anaconda3/etc/profile.d/conda.sh"; do
+    if [ -n "$CF" ] && [ -f "$CF" ]; then
+      source "$CF"
+      if conda activate gapseq2 2>/dev/null; then break; fi
+      if conda activate gapseq 2>/dev/null; then break; fi
+    fi
+  done
+fi
 if ! command -v gapseq >/dev/null 2>&1; then echo "cannot activate gapseq env" >&2; exit 1; fi
 export LC_ALL=C.UTF-8
 
