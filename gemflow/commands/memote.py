@@ -14,7 +14,7 @@ from pathlib import Path
 
 import cobra
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 
 
 def _model_path(run_id: str, override: str = "") -> Path:

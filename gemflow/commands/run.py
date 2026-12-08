@@ -12,7 +12,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 
 
 def parse_overrides(text: str) -> dict:
@@ -165,14 +165,14 @@ def _pre_draft_checkpoint(rid: str, output_fn, input_fn, yes: bool,
                 ann_path = p
                 hits_path = input_fn("可选 .emapper.hits 路径（回车自动找）: ").strip()
             else:
-                import gemflow_correct as gc
+                from gemflow.commands import correct as gc
                 output_fn(str(gc.import_interpro_tsv(rid, str(p))))
     if ann_path is not None:
-        import gemflow_correct as gc
+        from gemflow.commands import correct as gc
         output_fn(str(gc.import_eggnog_tsv(
             rid, str(ann_path), hits_path=str(hits_path))))
 
-    import gemflow_pre_draft as pd
+    from gemflow.commands import pre_draft as pd
     rep = pd.run(w._run_dir(rid), 0)
     output_fn(
         f"pre-draft: candidates={rep.get('candidates')} "

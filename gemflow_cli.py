@@ -8,9 +8,9 @@ import json
 import os
 import sys
 
-import gemflow_workflow as w
-import gemflow_correct as gc
-import gemflow_community as comm
+from gemflow.core import workflow as w
+from gemflow.commands import correct as gc
+from gemflow.commands import community as comm
 
 
 def _json(x):
@@ -149,26 +149,26 @@ Examples:
     s.add_argument("--model", default="", help="optional model XML override")
     s.add_argument("--apply", action="store_true")
     s.set_defaults(func=lambda a: _json(
-        __import__("gemflow_egc").egc(a.run_id, a.model, a.apply)))
+        __import__("gemflow.commands.egc", fromlist=["*"]).egc(a.run_id, a.model, a.apply)))
 
     s = sub.add_parser("dedupe", help="detect/remove duplicate reactions (R13)")
     s.add_argument("run_id")
     s.add_argument("--model", default="")
     s.add_argument("--apply", action="store_true")
     s.set_defaults(func=lambda a: _json(
-        __import__("gemflow_dedupe").dedupe(a.run_id, a.model, a.apply)))
+        __import__("gemflow.commands.dedupe", fromlist=["*"]).dedupe(a.run_id, a.model, a.apply)))
 
     s = sub.add_parser("orphan", help="detect orphan/dead-end metabolites (refineGEMs)")
     s.add_argument("run_id")
     s.add_argument("--model", default="")
     s.set_defaults(func=lambda a: _json(
-        __import__("gemflow_orphan").orphan(a.run_id, a.model)))
+        __import__("gemflow.commands.orphan", fromlist=["*"]).orphan(a.run_id, a.model)))
 
     s = sub.add_parser("prepare-chem", help="mass/charge balance via MCC (R9)")
     s.add_argument("run_id")
     s.add_argument("--model", default="")
     s.set_defaults(func=lambda a: _json(
-        __import__("gemflow_prepare_chem").prepare_chem(a.run_id, a.model)))
+        __import__("gemflow.commands.prepare_chem", fromlist=["*"]).prepare_chem(a.run_id, a.model)))
 
     s = sub.add_parser("prepare-annot-id",
                        help="map ModelSEED IDs to BiGG/KEGG/MetaNetX/ChEBI (R15)")
@@ -177,7 +177,7 @@ Examples:
     s.add_argument("--apply", action="store_true")
     s.add_argument("--xref-dir", default="", help="default ~/gemflow-data/metanetx")
     s.set_defaults(func=lambda a: _json(
-        __import__("gemflow_prepare_annotid").prepare_annot_id(
+        __import__("gemflow.commands.prepare_annotid", fromlist=["*"]).prepare_annot_id(
             a.run_id, a.model, a.apply, a.xref_dir)))
 
     s = sub.add_parser("prepare-struct",
@@ -186,7 +186,7 @@ Examples:
     s.add_argument("--max-genes", type=int, default=100)
     s.add_argument("--max-len", type=int, default=400)
     s.set_defaults(func=lambda a: _json(
-        __import__("gemflow_prepare_struct").prepare_struct(
+        __import__("gemflow.commands.prepare_struct", fromlist=["*"]).prepare_struct(
             a.run_id, a.max_genes, a.max_len)))
 
     s = sub.add_parser("pre-draft", help="compare table vs annotations before draft")
@@ -201,7 +201,7 @@ Examples:
     s.add_argument("--min-scov", type=float, default=70)
 
     def _pre_draft(a):
-        import gemflow_pre_draft as pd
+        from gemflow.commands import pre_draft as pd
         only = {x.strip() for x in a.only_rxn.split(",") if x.strip()} or None
         return _json(pd.run(w._run_dir(a.run_id), 1 if a.apply else 0,
                             a.threshold, only, a.max_evalue,
@@ -343,7 +343,7 @@ Examples:
         reset = gc.reset_from_stage(a.run_id, "draft")
         started = w.start_run(a.run_id)
         if a.resume:
-            import gemflow_run
+            from gemflow.commands import run as gemflow_run
             watched = gemflow_run.watch_run(
                 a.run_id, a.yes, poll_interval=a.poll,
                 stop_before=a.stop_before)
@@ -361,7 +361,7 @@ Examples:
                    help="exit when the next question is this stage")
 
     def _resume(a):
-        import gemflow_run
+        from gemflow.commands import run as gemflow_run
         return _json(gemflow_run.watch_run(
             a.run_id, a.yes, poll_interval=a.poll,
             stop_before=a.stop_before))
@@ -385,7 +385,7 @@ Examples:
                 print(json.dumps(t, ensure_ascii=False), flush=True)
             return _json({"run_id": a.run_id, "n_ticks": res["n_ticks"],
                           "last": res["ticks"][-1] if res["ticks"] else None})
-        import gemflow_run
+        from gemflow.commands import run as gemflow_run
         return _json(gemflow_run.watch_status(
             a.run_id, poll_interval=a.poll, webhook=a.webhook))
 
@@ -400,7 +400,7 @@ Examples:
     s.add_argument("--model", default="", help="optional model XML override")
 
     def _validate(a):
-        import gemflow_validate
+        from gemflow.commands import validate as gemflow_validate
         return _json(gemflow_validate.validate(
             a.run_id, a.dataset, a.kind, a.model))
 
@@ -414,7 +414,7 @@ Examples:
     s.add_argument("--model", default="")
 
     def _review(a):
-        import gemflow_validate
+        from gemflow.commands import validate as gemflow_validate
         return _json(gemflow_validate.review(
             a.run_id, a.dataset, a.kind, a.model))
 
@@ -427,7 +427,7 @@ Examples:
     s.add_argument("--medium", default="")
 
     def _calibrate(a):
-        import gemflow_calibrate
+        from gemflow.commands import calibrate as gemflow_calibrate
         return _json(gemflow_calibrate.calibrate(
             a.run_id, a.mu, a.model, a.medium))
 
@@ -439,7 +439,7 @@ Examples:
     s.add_argument("--timeout", type=int, default=900)
 
     def _memote(a):
-        import gemflow_memote
+        from gemflow.commands import memote as gemflow_memote
         return _json(gemflow_memote.run_memote(a.run_id, a.model, a.timeout))
 
     s.set_defaults(func=_memote)
@@ -453,7 +453,7 @@ Examples:
     s.add_argument("--model", default="")
 
     def _optimize(a):
-        import gemflow_optimize
+        from gemflow.commands import optimize as gemflow_optimize
         return _json(gemflow_optimize.optimize_corrections(
             a.run_id, a.dataset, a.kind, a.max_edits, a.model))
 
@@ -467,7 +467,7 @@ Examples:
     s.add_argument("--model", default="", help="override gemflow model")
 
     def _compare(a):
-        import gemflow_compare
+        from gemflow.commands import compare as gemflow_compare
         return _json(gemflow_compare.compare_models(
             a.run_id, a.manual, a.medium, a.model))
 
@@ -565,7 +565,7 @@ Examples:
     s.add_argument("--threshold", type=float, default=200.0)
 
     def _revise(a):
-        import gemflow_revise
+        from gemflow.commands import revise as gemflow_revise
         return _json(gemflow_revise.revise(
             a.run_id,
             rxns=[x.strip() for x in a.rxns.split(",") if x.strip()] or None,
@@ -646,7 +646,7 @@ Examples:
     s.add_argument("-v", "--verbose", action="store_true")
 
     def _research(a):
-        import gemflow_research as gr
+        from gemflow.commands import research as gr
         return _json(gr.research(a.run_id, a.species, a.phenotypes,
                                  a.max_per_query, a.max_papers,
                                  verbose=a.verbose,
@@ -660,7 +660,7 @@ Examples:
     s.add_argument("run_id")
 
     def _verify_citations(a):
-        import gemflow_research as gr
+        from gemflow.commands import research as gr
         return _json(gr.verify_citations(a.run_id))
 
     s.set_defaults(func=_verify_citations)
@@ -674,7 +674,7 @@ Examples:
                    help="also apply hypothesis_verified facts (default: no)")
 
     def _apply_facts(a):
-        import gemflow_research as gr
+        from gemflow.commands import research as gr
         return _json(gr.apply_facts(
             a.run_id, kinds=a.kinds, gene_map=a.gene_map,
             strict=not a.include_hypotheses))
@@ -692,7 +692,7 @@ Examples:
                    help="model after fact-guided curation -> C' accuracy")
 
     def _ablation(a):
-        import gemflow_ablation
+        from gemflow.commands import ablation as gemflow_ablation
         return _json(gemflow_ablation.ablation(
             a.run_id, a.kind, a.dataset, a.baseline, a.curated, a.curated_c))
 
@@ -709,7 +709,7 @@ Examples:
     s.add_argument("--out", default="")
 
     def _gold(a):
-        import gemflow_ablation
+        from gemflow.commands import ablation as gemflow_ablation
         return _json(gemflow_ablation.make_gold(
             a.run_id, a.kind, a.rows, a.source, a.out))
 

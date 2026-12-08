@@ -1,5 +1,5 @@
-import gemflow_correct as gc
-import gemflow_workflow as w
+from gemflow.commands import correct as gc
+from gemflow.core import workflow as w
 
 
 def test_rules_are_complete():

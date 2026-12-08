@@ -29,7 +29,7 @@ TARGETS_RXN = [("bigg:", "bigg.reaction"), ("kegg:", "kegg.reaction"),
 
 
 def _run_dir(run_id: str) -> Path:
-    import gemflow_workflow as w
+    from gemflow.core import workflow as w
     return w._run_dir(run_id)
 
 

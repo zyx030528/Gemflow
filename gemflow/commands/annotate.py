@@ -15,8 +15,8 @@ import subprocess
 import time
 from pathlib import Path
 
-import gemflow_workflow as w
-from gemflow_correct import import_eggnog_tsv, import_interpro_tsv
+from gemflow.core import workflow as w
+from gemflow.commands.correct import import_eggnog_tsv, import_interpro_tsv
 
 EGGNOG_ENV = os.environ.get("GEMFLOW_EGGNOG_ENV", "eggnog")
 INTERPRO_ENV = os.environ.get("GEMFLOW_INTERPRO_ENV", "interpro")

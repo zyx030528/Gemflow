@@ -3,7 +3,7 @@ import shlex
 
 import pytest
 
-from gemflow_mcp_envelope import (
+from gemflow.commands.mcp_envelope import (
     GFlowError, Roots, cli_all, cli_build, cli_revise, cli_run, echo,
     envelope,
 )

@@ -21,7 +21,7 @@ ESMFOLD_URL = "https://api.esmatlas.com/foldSequence/v1/pdb/"
 
 
 def _run_dir(run_id: str) -> Path:
-    import gemflow_workflow as w
+    from gemflow.core import workflow as w
     return w._run_dir(run_id)
 
 

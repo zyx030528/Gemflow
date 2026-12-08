@@ -37,8 +37,8 @@ import json
 import sys
 from pathlib import Path
 
-import gemflow_ablation as abl
-import gemflow_research as res
+from gemflow.commands import ablation as abl
+from gemflow.commands import research as res
 
 _METRICS = ("accuracy", "f1", "mcc")
 

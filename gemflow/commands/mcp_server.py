@@ -32,12 +32,12 @@ except Exception:  # pragma: no cover - MCP 1.x fallback
     from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore
     _MCP_V2 = False
 
-import gemflow_community as community
-import gemflow_compare as compare
-import gemflow_validate as validate
-import gemflow_workflow as w
+from gemflow.commands import community as community
+from gemflow.commands import compare as compare
+from gemflow.commands import validate as validate
+from gemflow.core import workflow as w
 
-from gemflow_mcp_envelope import (
+from gemflow.commands.mcp_envelope import (
     GFlowError, Roots, cli_all, cli_build, cli_revise, cli_run, echo, envelope,
 )
 
@@ -164,7 +164,7 @@ def gemflow_research(run_id: str, species: str = "",
                      max_papers: int = 15, max_per_query: int = 10,
                      temperature: float = 0.0, repeats: int = 1,
                      replace: bool = False, substrates: str = "") -> dict:
-    import gemflow_research as gr
+    from gemflow.commands import research as gr
     return _jsonable(gr.research(run_id, species, phenotypes, max_per_query,
                                  max_papers, temperature=temperature,
                                  repeats=repeats, replace=replace,
@@ -174,7 +174,7 @@ def gemflow_research(run_id: str, species: str = "",
 @mcp.tool(description="Verify fact PMIDs against Europe PMC (existence + quote consistency).")
 @envelope
 def gemflow_verify_citations(run_id: str) -> dict:
-    import gemflow_research as gr
+    from gemflow.commands import research as gr
     return _jsonable(gr.verify_citations(run_id))
 
 
@@ -182,7 +182,7 @@ def gemflow_verify_citations(run_id: str) -> dict:
 @envelope
 def gemflow_apply_facts(run_id: str, kinds: str = "auxotrophy,substrate,essential",
                         gene_map: str = "", strict: bool = True) -> dict:
-    import gemflow_research as gr
+    from gemflow.commands import research as gr
     return _jsonable(gr.apply_facts(run_id, kinds=kinds, gene_map=gene_map,
                                     strict=strict))
 
@@ -192,7 +192,7 @@ def gemflow_apply_facts(run_id: str, kinds: str = "auxotrophy,substrate,essentia
 def gemflow_ablation(run_id: str, kind: str, dataset: str,
                      baseline: str = "", curated: str = "",
                      curated_c: str = "") -> dict:
-    import gemflow_ablation
+    from gemflow.commands import ablation as gemflow_ablation
     return _jsonable(gemflow_ablation.ablation(
         run_id, kind, _chk_input(dataset, "gold dataset"), baseline, curated,
         curated_c))
@@ -207,7 +207,7 @@ def gemflow_report(run_id: str) -> dict:
 @mcp.tool(description="Run official MEMOTE after fill; returns score and failed-test summary.")
 @envelope
 def gemflow_memote(run_id: str, model: str = "", timeout: int = 900) -> dict:
-    import gemflow_memote
+    from gemflow.commands import memote as gemflow_memote
     return _jsonable(gemflow_memote.run_memote(run_id, model, timeout))
 
 
@@ -221,7 +221,7 @@ def gemflow_curate(run_id: str, operations: list, rationale: str = "",
 @mcp.tool(description="Import an eggNOG-mapper annotations TSV (+ optional .hits).")
 @envelope
 def gemflow_import_eggnog(run_id: str, annotations: str, hits: str = "") -> dict:
-    import gemflow_correct as gc
+    from gemflow.commands import correct as gc
     return _jsonable(gc.import_eggnog_tsv(
         run_id, _chk_input(annotations, "annotations"),
         hits_path=_chk_input(hits, "hits") if hits else ""))
@@ -276,7 +276,7 @@ def gemflow_revise(run_id: str, rxns: str = "", rxn_file: str = "",
                    apply: int = 0, evalue: float = 1e-10,
                    pident: float = 30.0, qcov: float = 75.0,
                    scov: float = 70.0, threshold: float = 200.0) -> dict:
-    import gemflow_revise
+    from gemflow.commands import revise as gemflow_revise
     rxns_list = [x.strip() for x in rxns.split(",") if x.strip()] or []
     rxn_file_ok = _chk_input(rxn_file, "rxn_file") if rxn_file else ""
     res = _jsonable(gemflow_revise.revise(

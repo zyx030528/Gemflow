@@ -44,7 +44,7 @@ def run_bridge(cmd: str, model_path: str, outdir: str,
 
 
 def _run_dir(run_id: str) -> Path:
-    import gemflow_workflow as w
+    from gemflow.core import workflow as w
     return w._run_dir(run_id)
 
 

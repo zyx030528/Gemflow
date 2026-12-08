@@ -9,7 +9,7 @@ from pathlib import Path
 
 import cobra
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 from gemflow.core import apply_medium_csv
 from gemflow.core import analysis as A
 

@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from gemflow_tools import _log, _run_dir, run_bridge
+from gemflow.core.tools import _log, _run_dir, run_bridge
 
 
 def prepare_chem(run_id: str, model: str = "") -> dict:

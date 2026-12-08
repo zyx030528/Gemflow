@@ -1291,7 +1291,7 @@ def _auto_watch(run_id: str) -> None:
                 if st.get("step") not in ("analyzed", "curated"):
                     analyze_run(run_id)
                 try:
-                    import gemflow_correct as gc
+                    from gemflow.commands import correct as gc
                     diag = gc.diagnose(run_id)
                 except Exception as exc:
                     diag = {"error": f"{type(exc).__name__}: {exc}"}
@@ -1341,7 +1341,7 @@ def pipeline_run(genome: str, domain_hint: str = "", profile: str = "",
         result["analysis"] = analyze_run(rid)
     if memote:
         try:
-            import gemflow_memote
+            from gemflow.commands import memote as gemflow_memote
             result["memote"] = gemflow_memote.run_memote(rid)
         except Exception as exc:
             result["memote_error"] = f"{type(exc).__name__}: {exc}"
@@ -1406,11 +1406,11 @@ def run_one_line(genome: str, domain_hint: str = "", profile: str = "",
 
     annotations = {}
     if eggnog:
-        from gemflow_annotate import run_eggnog
+        from gemflow.commands.annotate import run_eggnog
         annotations["eggnog"] = run_eggnog(
             rid, threads=threads, data_dir=eggnog_data, verbose=verbose)
     if interpro:
-        from gemflow_annotate import run_interpro
+        from gemflow.commands.annotate import run_interpro
         annotations["interpro"] = run_interpro(
             rid, threads=threads, apps=interpro_apps, verbose=verbose)
 
@@ -1511,7 +1511,7 @@ def build_run(run_id: str, medium: str = "", memote: bool = False,
         result["analysis"] = analyze_run(run_id)
     if memote:
         try:
-            import gemflow_memote
+            from gemflow.commands import memote as gemflow_memote
             result["memote"] = gemflow_memote.run_memote(run_id)
         except Exception as exc:
             result["memote_error"] = f"{type(exc).__name__}: {exc}"
@@ -1533,13 +1533,13 @@ def all_run(genome: str, domain_hint: str = "", profile: str = "",
                      eggnog_data, interpro_env, interpro_apps, gapseq_verbose)
     rid = r["run_id"]
     if revise:
-        from gemflow_revise import revise
+        from gemflow.commands.revise import revise
         r["revise"] = revise(rid, apply=1)
     r["build"] = build_run(rid, medium=medium if medium and medium != "auto"
                            else "", memote=memote, analyze=True, poll=poll,
                            verbose=verbose)
     if community_config:
-        import gemflow_community as comm
+        from gemflow.commands import community as comm
         r["community"] = comm.simulate_config(community_config)
     return r
 

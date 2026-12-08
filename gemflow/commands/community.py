@@ -15,7 +15,7 @@ from pathlib import Path
 import cobra
 import yaml
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 from gemflow.community.community import (
     LUMEN, add_lumen_medium, build_community, crossfeed, growth, set_objective,
 )

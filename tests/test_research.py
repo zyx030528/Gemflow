@@ -1,8 +1,8 @@
 """Tests for the evidence-gated LLM literature layer (APIs mocked)."""
 import json
 
-import gemflow_research as gr
-import gemflow_workflow as w
+from gemflow.commands import research as gr
+from gemflow.core import workflow as w
 
 FAKE_PAPERS = [{
     "pmid": "123", "pmcid": "", "year": "2020", "authors": "A B",
@@ -221,7 +221,7 @@ def test_substrate_name_normalization():
 
 
 def test_ablation_layers(tmp_path, monkeypatch):
-    from gemflow_ablation import ablation
+    from gemflow.commands.ablation import ablation
     monkeypatch.setattr(w, "RUNS", tmp_path)
     d = tmp_path / "ab1"
     d.mkdir()

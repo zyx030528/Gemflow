@@ -18,10 +18,10 @@ from pathlib import Path
 
 import cobra
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 from gemflow.core import apply_medium_csv, base_medium, find_ex, AA20, AA_NAME
 from gemflow.core import analysis as A
-from gemflow_validate import _as_bool, _model_path
+from gemflow.commands.validate import _as_bool, _model_path
 
 
 def _rows(path: str) -> list[dict]:

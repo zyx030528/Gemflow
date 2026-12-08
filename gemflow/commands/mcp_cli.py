@@ -73,7 +73,7 @@ def _apply_env(args) -> None:
 
 
 def _self_test() -> int:
-    from gemflow_mcp_server import self_test
+    from gemflow.commands.mcp_server import self_test
     result = self_test()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result.get("ok") else 1
@@ -94,7 +94,7 @@ def main(argv=None) -> int:
         return _self_test()
     _configure_logging(args)
 
-    from gemflow_mcp_server import main_run
+    from gemflow.commands.mcp_server import main_run
     transport = {"stdio": "stdio", "sse": "sse", "http": "streamable-http"}[args.transport]
     main_run(transport=transport, host=args.host, port=args.port)
     return 0

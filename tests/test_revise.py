@@ -1,9 +1,9 @@
 """Tests for the annotation-driven revise path (no gapseq required)."""
 from pathlib import Path
 
-import gemflow_workflow as w
-import gemflow_revise
-from gemflow_pre_draft import run as pre_draft_run
+from gemflow.core import workflow as w
+from gemflow.commands import revise as gemflow_revise
+from gemflow.commands.pre_draft import run as pre_draft_run
 
 TABLE_HEADER = "pathway\trxn\tname\tec\tqseqid\tstitle\tstatus\tbitscore"
 ANN_HEADER = "gene\tko\tec\tfunction\tsource"

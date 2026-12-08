@@ -12,8 +12,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-import gemflow_workflow as w
-from gemflow_pre_draft import run as pre_draft_run
+from gemflow.core import workflow as w
+from gemflow.commands.pre_draft import run as pre_draft_run
 
 
 def _parse_rxn_file(path: str) -> set[str]:
@@ -62,7 +62,7 @@ def revise(run_id: str, rxns: list[str] | None = None, rxn_file: str = "",
     if auto and res.get("promoted"):
         # Clean any stale draft/fill markers, then run the official
         # `gapseq draft` via the staged runner (pauses at draft).
-        from gemflow_correct import reset_from_stage
+        from gemflow.commands.correct import reset_from_stage
         reset_from_stage(run_id, "draft")
         w.start_run(run_id, skip_question=True)
         while True:

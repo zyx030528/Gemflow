@@ -36,7 +36,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 
 EUROPEPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 NCBI_EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"

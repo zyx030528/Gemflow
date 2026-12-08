@@ -75,7 +75,7 @@ ANNOTATION_COLUMNS = [
 
 
 def _w():
-    import gemflow_workflow as w
+    from gemflow.core import workflow as w
     return w
 
 

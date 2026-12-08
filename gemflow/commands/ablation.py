@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import gemflow_workflow as w
+from gemflow.core import workflow as w
 
 _METRICS = ("accuracy", "f1", "mcc", "TP", "FP", "TN", "FN")
 
@@ -55,7 +55,7 @@ def make_gold(run_id: str, kind: str, rows: str, source: str,
 
 def ablation(run_id: str, kind: str, gold: str, baseline_model: str = "",
              curated_model: str = "", curated_c: str = "") -> dict:
-    from gemflow_validate import validate
+    from gemflow.commands.validate import validate
     d = w._run_dir(run_id)
     gold = Path(gold).expanduser()
     if not gold.exists():
