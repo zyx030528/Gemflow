@@ -18,7 +18,7 @@ Platform: **Linux only** (tested on Ubuntu 20.04/22.04).
 ### 1. Clone
 
 ```bash
-git clone https://github.com/<your-org>/gemflow.git gemflow
+git clone https://github.com/zyx030528/Gemflow.git gemflow
 cd gemflow
 ```
 
