@@ -516,7 +516,12 @@ Examples:
     s.add_argument("genome")
     s.add_argument("--run-id", default="")
     s.add_argument("-d", "--domain-hint", default="")
-    s.add_argument("-p", "--profile", default="")
+    s.add_argument("-p", "--profile", default="",
+                   help="species lifestyle profile, sets medium + redox + expected traits: "
+                        "heterotroph_glucose (葡萄糖异养，如 E. coli) | "
+                        "methanogen_h2 (H2 产甲烷菌) | "
+                        "peptide_fermenter (肽发酵菌); "
+                        "omit to auto-suggest from domain")
     s.add_argument("-t", "--threads", type=int, default=0)
     s.add_argument("-b", "--bitscore", type=int, default=200)
     s.add_argument("--pathways", default="all")
@@ -596,7 +601,12 @@ Examples:
     s.add_argument("genome")
     s.add_argument("--run-id", default="")
     s.add_argument("-d", "--domain-hint", default="")
-    s.add_argument("-p", "--profile", default="")
+    s.add_argument("-p", "--profile", default="",
+                   help="species lifestyle profile, sets medium + redox + expected traits: "
+                        "heterotroph_glucose (葡萄糖异养，如 E. coli) | "
+                        "methanogen_h2 (H2 产甲烷菌) | "
+                        "peptide_fermenter (肽发酵菌); "
+                        "omit to auto-suggest from domain")
     s.add_argument("-t", "--threads", type=int, default=0)
     s.add_argument("-b", "--bitscore", type=int, default=200)
     s.add_argument("--pathways", default="all")
@@ -714,6 +724,21 @@ Examples:
             a.run_id, a.kind, a.rows, a.source, a.out))
 
     s.set_defaults(func=_gold)
+
+    def _profiles(a):
+        from gemflow.profiles import list_profiles, load_profile
+        print("Available profiles (use `-p <name>`; omit `-p` to auto-suggest):")
+        for name in list_profiles():
+            try:
+                desc = str(load_profile(name).get("description", "")).strip()
+            except Exception:
+                desc = ""
+            desc = " ".join(desc.split()) or "(no description)"
+            print(f"  {name:<22} {desc}")
+        return 0
+
+    s = sub.add_parser("profiles", help="list available species profiles")
+    s.set_defaults(func=_profiles)
 
     s = sub.add_parser("rules", help="print R1-R7 table")
     s.set_defaults(func=lambda a: _json(gc.RULES))
