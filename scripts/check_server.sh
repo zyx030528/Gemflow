@@ -2,17 +2,21 @@
 # Health check for a server deployment. Never prints secret values.
 set -euo pipefail
 
-echo "== python =="
-python - <<'PY'
+echo "== python (gemflow env) =="
+if conda env list 2>/dev/null | grep -qE '^gemflow\s'; then
+  conda run -n gemflow python -c "
 import sys
-print(sys.version)
-for mod in ("cobra", "yaml", "numpy", "pandas"):
+print(sys.version.split()[0])
+for mod in ('cobra', 'yaml', 'numpy', 'pandas'):
     try:
         m = __import__(mod)
-        print(mod, getattr(m, "__version__", "ok"))
+        print(mod, getattr(m, '__version__', 'ok'))
     except Exception as e:
-        print(mod, "MISSING", e)
-PY
+        print(mod, 'MISSING', e)
+"
+else
+  echo "gemflow env missing (run setup.sh)"
+fi
 
 echo "== gapseq =="
 if command -v gapseq >/dev/null 2>&1; then

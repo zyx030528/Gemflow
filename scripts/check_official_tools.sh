@@ -4,7 +4,7 @@ set -uo pipefail
 
 echo "== gapseq =="
 if command -v conda >/dev/null 2>&1; then
-  conda run -n gapseq gapseq 2>&1 | head -3 || echo "gapseq not runnable in env gapseq"
+  conda run -n "${GAPSEQ_ENV:-gapseq2}" gapseq 2>&1 | head -3 || echo "gapseq not runnable in env ${GAPSEQ_ENV:-gapseq2}"
 else
   echo "conda not found"
 fi
@@ -19,13 +19,17 @@ fi
 
 echo
 echo "== ModelSEEDpy =="
-python - <<'PY' 2>&1 || true
+if conda env list 2>/dev/null | grep -qE '^gemflow\s'; then
+  conda run -n gemflow python -c "
 try:
     import modelseed
-    print("modelseed:", modelseed.__file__)
+    print('modelseed:', modelseed.__file__)
 except Exception as exc:
-    print("modelseed import failed:", type(exc).__name__, exc)
-PY
+    print('modelseed import failed:', type(exc).__name__, exc)
+" 2>&1 || true
+else
+  echo "gemflow env missing"
+fi
 
 echo
 echo "== InterPro official MCP =="

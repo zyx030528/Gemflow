@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ENV_NAME="${GAPSEQ_ENV:-gapseq2}"
-: "${GEMFLOW_DATA:=/data/gemflow/data}"
+: "${GEMFLOW_DATA:=$HOME/gemflow-data}"
 mkdir -p "$GEMFLOW_DATA"
 
 if ! command -v conda >/dev/null 2>&1; then

@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ENV_NAME="${EGGNOG_ENV:-eggnog}"
-: "${GEMFLOW_DATA:=/data/gemflow/data}"
+: "${GEMFLOW_DATA:=$HOME/gemflow-data}"
 EGGNOG_DIR="${EGGNOG_DATA_DIR:-$GEMFLOW_DATA/eggnog}"
 mkdir -p "$EGGNOG_DIR"
 
