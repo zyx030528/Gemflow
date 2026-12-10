@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 # Install gapseq 2.x and its reference sequence DB (dat/seq).
 #
 # The reference DB is downloaded DIRECTLY from Zenodo record 14046824
@@ -36,8 +36,8 @@ SEQ_DIR="${ENV_PATH}/share/gapseq/dat/seq"
 mkdir -p "$SEQ_DIR"
 
 have_seq() {
-  [ -d "$SEQ_DIR/Bacteria" ] && [ -n "$(ls -A "$SEQ_DIR/Bacteria" 2>/dev/null)" ] \
-    && [ -d "$SEQ_DIR/Archaea" ] && [ -n "$(ls -A "$SEQ_DIR/Archaea" 2>/dev/null)" ]
+  [ -n "$(find "$SEQ_DIR/Bacteria" -name '*.fasta*' 2>/dev/null | head -1)" ] \
+    && [ -n "$(find "$SEQ_DIR/Archaea" -name '*.fasta*' 2>/dev/null | head -1)" ]
 }
 
 # 3) reuse an existing dat/seq, or download directly from Zenodo
