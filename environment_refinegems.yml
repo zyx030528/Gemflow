@@ -3,9 +3,9 @@
 # numpy==1.26.4, so they must be separate. gemflow calls this env internally via
 # `conda run -n refinegems python scripts/refinegems_bridge.py`.
 #
-# Package names (verified from draeger-lab/refinegems + Finnem/MassChargeCuration):
-#   refineGEMs         -> pip install refineGEMs (PyPI, has `refinegems` CLI)
-#   MassChargeCuration -> no CLI, Python module only; install from GitHub, import as MCC
+# refineGEMs installs from PyPI here. MassChargeCuration is NOT on PyPI and its
+# GitHub git-clone is unreliable on some networks, so it is vendored at
+# vendor/MassChargeCuration and installed by setup.sh from that local copy.
 name: refinegems
 channels:
   - conda-forge
@@ -18,4 +18,4 @@ dependencies:
   - pip
   - pip:
       - refineGEMs
-      - "masschargecuration@git+https://github.com/Biomathsys/MassChargeCuration"
+

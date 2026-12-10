@@ -59,12 +59,39 @@ else
   $CONDA env create -f environment.yml && ok "环境 gemflow 创建完成" || { fail "环境创建失败"; exit 1; }
 fi
 
-# ---- 3. 建 refinegems 环境 ----
+# ---- 3. 建 refinegems 环境（可选，失败不中断核心）----
 step "3/8" "创建隔离环境 refinegems (refineGEMs/MCC, numpy>=2.0)"
 if $CONDA env list | grep -qE '^refinegems\s'; then
   ok "环境 refinegems 已存在，跳过"
 else
-  $CONDA env create -f environment_refinegems.yml && ok "环境 refinegems 创建完成" || { fail "环境创建失败"; exit 1; }
+  _ok3=0
+  for i in 1 2 3; do
+    info "尝试 $i/3 创建 refinegems 环境..."
+    if $CONDA env create -f environment_refinegems.yml; then
+      ok "环境 refinegems 创建完成"; _ok3=1; break
+    fi
+    warn "第 $i 次失败（网络），3 秒后重试..."
+    sleep 3
+  done
+  if [ "$_ok3" = "0" ]; then
+    warn "refinegems 环境创建失败（可选：仅 QC 命令用，核心 run/revise/build 不受影响）"
+    warn "可稍后重跑 bash setup.sh，或手动：conda env create -f environment_refinegems.yml"
+  fi
+fi
+
+# MassChargeCuration 从本地 vendor/ 装（不在 PyPI，GitHub git-clone 常被断连）
+if $CONDA env list | grep -qE '^refinegems\s'; then
+  if [ -d vendor/MassChargeCuration ]; then
+    if $CONDA run -n refinegems python -c "import MCC" >/dev/null 2>&1; then
+      ok "MassChargeCuration 已安装，跳过"
+    else
+      $CONDA run -n refinegems pip install ./vendor/MassChargeCuration && \
+        ok "MassChargeCuration 安装完成（来自 vendor/ 本地目录）" || \
+        warn "MassChargeCuration 安装失败"
+    fi
+  else
+    warn "找不到 vendor/MassChargeCuration（仓库不完整？）"
+  fi
 fi
 
 # ---- 4. 装 gemflow 包 ----

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "MassChargeCuration"
+version = "1.0.3"
+# requires-python
+authors = [
+    {name = "Reihaneh Mostolizadeh"},
+    {name = "Finn Mier"}
+]
+
+description='Library to be used for mass and charge balancing a model'
+#license={text='MIT'}
+readme = 'README.md'
+
+# keywords = ['Systems Biology', 'GEM', 'Metabolic Modelling', 'Python Package']
+
+# classifiers = [ ]
+
+dependencies = [
+    "numpy",
+    "python-libsbml",
+    "matplotlib",
+    "pandas",
+    "requests",
+    "tqdm",
+    "z3-solver",
+    "dill"
+]
+
+[project.urls]
+repository = "https://github.com/Biomathsys/MassChargeCuration"
+
+[tool.setuptools.packages.find]
+include = ["MCC*"]

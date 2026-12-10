@@ -1,0 +1,11 @@
+Example/data/
+**/__pycache__/
+**/.ipynb_checkpoints/
+**/*.bak
+**/*.egg-info/
+**/*.pyc
+
+**/build/
+
+# exclude locally cached data files
+**/data/**
