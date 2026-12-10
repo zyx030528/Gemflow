@@ -9,10 +9,13 @@ No annotation algorithm is reimplemented here.
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import shutil
 import subprocess
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from gemflow.core import workflow as w
@@ -115,6 +118,63 @@ def run_eggnog(run_id: str, threads: int = 0, data_dir: str = "",
     }
 
 
+def run_interpro_api(run_id: str, verbose: int = 0,
+                     email: str = "", poll: float = 10.0,
+                     timeout: float = 3600.0) -> dict:
+    """Run InterProScan via the EBI Job Dispatcher REST API (no local DB).
+
+    Best for small batches (< ~1000 proteins); a whole-genome proteome should
+    use the local interproscan.sh instead. Set GEMFLOW_INTERPRO_EMAIL to the
+    address the Job Dispatcher should notify (default anonymous).
+    """
+    d = w._run_dir(run_id)
+    fasta, itype = _protein_input(run_id)
+    if itype != "proteins":
+        raise ValueError("InterProScan needs a protein FASTA")
+    fasta_text = Path(fasta).read_text(encoding="utf-8", errors="replace")
+    email = email or os.environ.get("GEMFLOW_INTERPRO_EMAIL", "anonymous@example.com")
+
+    base = "https://www.ebi.ac.uk/Tools/services/rest/interproscan5"
+
+    # 1) submit
+    data = urllib.parse.urlencode(
+        {"email": email, "stype": "p", "sequence": fasta_text}).encode("utf-8")
+    req = urllib.request.Request(f"{base}/run", data=data,
+                                 headers={"Content-Type":
+                                          "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        jobid = json.loads(resp.read().decode("utf-8"))["jobId"]
+    if verbose:
+        print(f"[interpro] Job Dispatcher job: {jobid}", flush=True)
+
+    # 2) poll status
+    t0 = time.time()
+    while True:
+        if time.time() - t0 > timeout:
+            raise RuntimeError(f"InterProScan API timeout ({timeout}s, job {jobid})")
+        with urllib.request.urlopen(f"{base}/status/{jobid}", timeout=30) as resp:
+            status = resp.read().decode("utf-8").strip()
+        if status == "FINISHED":
+            break
+        if status in ("ERROR", "FAILURE", "NOT_FOUND", "DELETED"):
+            raise RuntimeError(f"InterProScan API job {jobid} status: {status}")
+        time.sleep(poll)
+
+    # 3) fetch TSV
+    with urllib.request.urlopen(f"{base}/result/{jobid}/tsv", timeout=120) as resp:
+        tsv = resp.read().decode("utf-8", errors="replace")
+    out_tsv = d / "interpro.tsv"
+    out_tsv.write_text(tsv, encoding="utf-8")
+
+    imported = import_interpro_tsv(run_id, str(out_tsv))
+    return {
+        "tool": "InterProScan (Job Dispatcher API)",
+        "job": jobid, "input": fasta, "annotations": str(out_tsv),
+        "records": imported.get("total", imported.get("added")),
+        "elapsed_s": round(time.time() - t0, 1),
+    }
+
+
 def run_interpro(run_id: str, threads: int = 0, apps: str = "",
                  verbose: int = 0) -> dict:
     d = w._run_dir(run_id)
@@ -126,6 +186,14 @@ def run_interpro(run_id: str, threads: int = 0, apps: str = "",
     threads = threads or min(16, max(1, (os.cpu_count() or 4) - 2))
 
     exe = shutil.which("interproscan.sh") or shutil.which("interproscan")
+    if not exe:
+        probe = subprocess.run(
+            [_conda(), "run", "-n", INTERPRO_ENV, "which", "interproscan.sh"],
+            capture_output=True, text=True)
+        if probe.returncode != 0:
+            print("[interpro] no local InterProScan; using Job Dispatcher API",
+                  flush=True)
+            return run_interpro_api(run_id, verbose=verbose)
     cmd_prefix: list[str]
     if exe:
         cmd_prefix = [exe]
