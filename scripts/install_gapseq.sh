@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 # Install gapseq 2.x and its reference sequence DB (dat/seq).
 #
 # The reference DB is downloaded DIRECTLY from Zenodo record 14046824
@@ -55,7 +55,6 @@ else
   wget -c "$ZB/Archaea.tar.gz?download=1" -O Archaea.tar.gz || true
   tar xzf Bacteria.tar.gz 2>/dev/null || true
   tar xzf Archaea.tar.gz 2>/dev/null || true
-  # each tarball unpacks Bacteria/{rev,unrev,rxn}/sequences.tar.gz
   for domain in Bacteria Archaea; do
     for sub in rev unrev rxn; do
       d="$domain/$sub"
