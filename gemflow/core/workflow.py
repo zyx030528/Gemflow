@@ -300,7 +300,7 @@ def configure_run(run_id: str, domain: str = "auto", bitscore: int = 200,
                   pathways: str = "all", medium: str = "auto",
                   threads: int = 0, profile: str = "",
                   auto_promote: bool = False, interactive: bool = False,
-                  gapseq_verbose: int = 0) -> dict:
+                  gapseq_verbose: int = 0, pathway_db: str = "all") -> dict:
     state = _load_state(run_id)
     d = _run_dir(run_id)
     domain = (domain or "auto").strip()
@@ -328,6 +328,7 @@ def configure_run(run_id: str, domain: str = "auto", bitscore: int = 200,
         "domain": domain,
         "bitscore": int(bitscore),
         "pathways": str(pathways or "all").strip(),
+        "pathway_db": str(pathway_db or "all").strip(),
         "medium": medium,
         "threads": threads,
         "profile": prof,
@@ -405,6 +406,7 @@ ID={shlex.quote(gid)}
 DOMAIN={shlex.quote(cfg["domain"])}
 BITSCORE={int(cfg["bitscore"])}
 PATHWAYS={shlex.quote(cfg["pathways"])}
+PATHWAY_DB={shlex.quote(cfg.get("pathway_db", "all"))}
 THREADS={int(cfg["threads"])}
 AUTO_PROMOTE={1 if cfg.get("auto_promote") else 0}
 INTERACTIVE={1 if cfg.get("interactive") else 0}
@@ -451,7 +453,7 @@ echo "[$(date '+%F %T')] gemflow gapseq start (threads=$THREADS)" | tee -a gapse
 if stage_done find "$ID-all-Reactions.tbl"; then
   echo "[skip] find"
 else
-  run_stage find gapseq find -O -v "$GVERBOSE" -b "$BITSCORE" -p "$PATHWAYS" -t "$DOMAIN" -K "$THREADS" "$GENOME" || exit 1
+  run_stage find gapseq find -O -v "$GVERBOSE" -b "$BITSCORE" -p "$PATHWAYS" -l "$PATHWAY_DB" -t "$DOMAIN" -K "$THREADS" "$GENOME" || exit 1
   [ -s "$ID-all-Reactions.tbl" ] && [ -s "$ID-all-Pathways.tbl" ] || {{ echo failed > stage_find.status; exit 1; }}
   pause_after find
 fi

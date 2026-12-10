@@ -24,7 +24,8 @@ import subprocess
 # ---------------------------------------------------------------------------
 def gapseq_steps(genome, base, *, pathways="all", bitscore=200, domain="auto",
                  threads=0, media_file="", biomass="auto",
-                 upper=200, lower=100, fill_bitscore=50, algorithm=""):
+                 upper=200, lower=100, fill_bitscore=50, algorithm="",
+                 pathway_db="all"):
     """返回 list[str]，每条是相对 workdir 可独立执行的 shell 命令（gapseq 2.0 语法）。
 
     media_file 为空 = 自动预测 <base>-medium.csv；给了自定义培养基 = fill 的 -n 用它
@@ -37,8 +38,9 @@ def gapseq_steps(genome, base, *, pathways="all", bitscore=200, domain="auto",
     alg = " -A %s" % algorithm if algorithm else ""
     steps = [
         # ① 同源搜索找酶（最慢；2.0 的 -p -b -t -K -A 全部有效）
-        "gapseq find -p %s -b %s -t %s%s%s %s"
-        % (shlex.quote(pathways), bitscore, domain, th, alg, shlex.quote(genome)),
+        "gapseq find -p %s -b %s -t %s%s%s -l %s %s"
+        % (shlex.quote(pathways), bitscore, domain, th, alg,
+           shlex.quote(pathway_db), shlex.quote(genome)),
         # ② 转运蛋白搜索（2.0 只文档化 -b；线程/算法交给 gapseq 自动）
         "gapseq find-transport -b %s %s" % (bitscore, shlex.quote(genome)),
         # ③ 组装 draft 模型（2.0 去掉 -c <genome>；-b 现在是 biomass 类型）
